@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Zenmanage\Rules\Evaluator\Conditions;
 
+use Zenmanage\Flags\Context\Attribute;
 use Zenmanage\Flags\Context\Context;
 use Zenmanage\Rules\Condition;
 use Zenmanage\Rules\Evaluator\OperatorEvaluator;
@@ -30,6 +31,14 @@ final class AttributeConditionEvaluator implements ConditionEvaluatorInterface
         }
 
         $attribute = $context->getAttribute($selectorSubtype);
+
+        // isnull / notnull ask whether the attribute has a value at all. The API sends no condition values with them,
+        // and a missing attribute counts as null, so they are decided before any value is compared.
+        [$baseComparer, $negate] = $this->operatorEvaluator->normalizeOperator($comparer);
+        if ($baseComparer === 'isnull') {
+            return $this->evaluateNullComparer($attribute, $negate);
+        }
+
         if ($attribute === null) {
             return false;
         }
@@ -85,6 +94,25 @@ final class AttributeConditionEvaluator implements ConditionEvaluatorInterface
         }
 
         return false;
+    }
+
+    /**
+     * "isnull" holds when the attribute is missing or every one of its values is null. "notnull" holds when it has at
+     * least one value and none is null. An empty string is a value. This matches the API.
+     */
+    private function evaluateNullComparer(?Attribute $attribute, bool $negate): bool
+    {
+        $values = $attribute?->getValues() ?? [];
+        $nullValues = array_filter(
+            $values,
+            fn ($value): bool => $this->operatorEvaluator->evaluate('isnull', $value, null),
+        );
+
+        if ($negate === true) {
+            return $values !== [] && $nullValues === [];
+        }
+
+        return count($nullValues) === count($values);
     }
 
     private function isListOperator(string $operator): bool

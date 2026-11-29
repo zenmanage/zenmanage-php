@@ -77,11 +77,10 @@ final class OperatorEvaluator
 
     /**
      * Normalize incoming operator tokens to canonical names and extract negation.
+     *
+     * @return array{0: string, 1: bool} The canonical positive operator, and whether it is negated.
      */
-    /**
-     * @return array{0: string, 1: bool}
-     */
-    private function normalizeOperator(string $operator): array
+    public function normalizeOperator(string $operator): array
     {
         $op = strtolower($operator);
         $op = str_replace(['-', ' '], '', $op);
