@@ -12,11 +12,19 @@ final class SegmentConditionEvaluator extends IdentifierConditionEvaluator
     }
 
     /**
-     * A segment rule carries the segment's members, so no values means an empty segment. The API treats every context
-     * as outside it.
+     * A segment rule carries the segment's members. A context is outside a segment that lists nobody of its type,
+     * including an empty one.
      */
-    protected function noValuesMeansEmptySet(): bool
+    protected function valuesAreMembers(): bool
     {
         return true;
+    }
+
+    /**
+     * Membership compares identifiers exactly, so "equal" is evaluated like "in".
+     */
+    protected function matchesAny(string $comparer, string $identifier, array $candidates): bool
+    {
+        return parent::matchesAny($comparer === 'equal' ? 'in' : $comparer, $identifier, $candidates);
     }
 }

@@ -26,14 +26,12 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
             return false;
         }
 
-        [$comparer, $negate] = $this->operatorEvaluator->normalizeOperator($condition->getComparer());
-
-        // Nothing is in an empty segment, so only "notin" and "notequal" match one.
-        if ($condition->getValues() === []) {
-            return $this->noValuesMeansEmptySet()
-                && $negate === true
-                && in_array($comparer, ['equal', 'in'], true) === true;
+        // A missing or unreadable member list isn't an empty segment: nothing matches it.
+        if ($this->valuesAreMembers() === true && $condition->hasReadableValues() === false) {
+            return false;
         }
+
+        [$comparer, $negate] = $this->operatorEvaluator->normalizeOperator($condition->getComparer());
 
         // Only values for the context's type take part. A value without a type applies to every type.
         $candidates = array_values(array_map(
@@ -46,8 +44,11 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
         ));
 
         // With no value for this type there is nothing to compare against, so the rule does not match, negated or not.
+        // A member list is different: nobody of this type is in it, so only "notin" and "notequal" match.
         if ($candidates === []) {
-            return false;
+            return $this->valuesAreMembers() === true
+                && $negate === true
+                && in_array($comparer, ['equal', 'in'], true) === true;
         }
 
         // Match the positive comparer against all values, then negate the result: "notin" means the identifier is
@@ -56,10 +57,10 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
     }
 
     /**
-     * Whether a rule with no values at all describes a set with nothing in it. When it does not, the rule has nothing
-     * to compare against and never matches.
+     * Whether the values are the member list of a set the context is either in or outside. When they are not, a rule
+     * with nothing to compare against never matches.
      */
-    protected function noValuesMeansEmptySet(): bool
+    protected function valuesAreMembers(): bool
     {
         return false;
     }
@@ -67,7 +68,7 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
     /**
      * @param list<string> $candidates
      */
-    private function matchesAny(string $comparer, string $identifier, array $candidates): bool
+    protected function matchesAny(string $comparer, string $identifier, array $candidates): bool
     {
         // "in" takes the whole list. Every other comparer takes one value at a time.
         if ($comparer === 'in') {
