@@ -155,13 +155,45 @@ final class DeliveredRuleShapeTest extends TestCase
         );
     }
 
-    #[DataProvider('identifierComparerProvider')]
-    public function test_rule_with_no_value_for_the_context_type_never_matches(string $selector, string $comparer): void
+    /**
+     * @return array<string, array{string, string, bool}>
+     */
+    public static function noValueForTheContextTypeProvider(): array
+    {
+        return [
+            'context equal' => ['context', 'equal', false],
+            'context notequal' => ['context', 'notequal', false],
+            'context in' => ['context', 'in', false],
+            'context notin' => ['context', 'notin', false],
+            'segment equal' => ['segment', 'equal', false],
+            'segment notequal' => ['segment', 'notequal', true],
+            'segment in' => ['segment', 'in', false],
+            'segment notin' => ['segment', 'notin', true],
+            'segment not_in spelling' => ['segment', 'not_in', true],
+            'segment notcontains, which segments do not support' => ['segment', 'notcontains', false],
+        ];
+    }
+
+    #[DataProvider('noValueForTheContextTypeProvider')]
+    public function test_rule_with_no_value_for_the_context_type(string $selector, string $comparer, bool $expected): void
     {
         $values = [['identifier' => 'user-1', 'type' => 'user']];
 
-        $this->assertFalse(
+        $this->assertSame(
+            $expected,
             $this->evaluateCriteria($selector, null, $comparer, $values, Context::single('organization', 'org-9')),
+        );
+    }
+
+    public function test_segment_equal_compares_identifiers_exactly(): void
+    {
+        $values = [['identifier' => '1000', 'type' => 'user']];
+
+        $this->assertFalse(
+            $this->evaluateCriteria('segment', null, 'equal', $values, Context::single('user', '1e3')),
+        );
+        $this->assertTrue(
+            $this->evaluateCriteria('segment', null, 'notequal', $values, Context::single('user', '1e3')),
         );
     }
 
