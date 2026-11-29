@@ -19,6 +19,7 @@ final class Condition implements JsonSerializable
         private readonly ?string $selectorSubtype,
         private readonly string $comparer,
         private readonly array $values,
+        private readonly bool $valuesReadable = true,
     ) {
     }
 
@@ -46,14 +47,31 @@ final class Condition implements JsonSerializable
     }
 
     /**
+     * Whether the values were all read. False when they were missing, not a list, or held an entry this release
+     * can't read, none of which is the same as an empty list.
+     */
+    public function hasReadableValues(): bool
+    {
+        return $this->valuesReadable;
+    }
+
+    /**
      * @param array<string, mixed> $data
      */
     public static function fromArray(array $data): self
     {
         $values = [];
+        $valuesReadable = isset($data['values']) === true && is_array($data['values']) === true;
 
         if (isset($data['values']) === true && is_array($data['values']) === true) {
             foreach ($data['values'] as $valueData) {
+                if (
+                    is_string($valueData) === false
+                    && (is_array($valueData) === false || is_string($valueData['identifier'] ?? null) === false)
+                ) {
+                    $valuesReadable = false;
+                }
+
                 // Handle both object format (segment/context) and string format (attribute)
                 if (is_array($valueData) === true) {
                     $values[] = ConditionValue::fromArray($valueData);
@@ -73,6 +91,7 @@ final class Condition implements JsonSerializable
             selectorSubtype: isset($data['selector_subtype']) && is_string($data['selector_subtype']) ? $data['selector_subtype'] : null,
             comparer: $comparer,
             values: $values,
+            valuesReadable: $valuesReadable,
         );
     }
 
@@ -85,7 +104,8 @@ final class Condition implements JsonSerializable
             'selector' => $this->selector,
             'selector_subtype' => $this->selectorSubtype,
             'comparer' => $this->comparer,
-            'values' => array_map(fn ($v) => $v->jsonSerialize(), $this->values),
+            // Null keeps unreadable values from coming back out of the cache as an empty list.
+            'values' => $this->valuesReadable ? array_map(fn ($v) => $v->jsonSerialize(), $this->values) : null,
         ];
     }
 }

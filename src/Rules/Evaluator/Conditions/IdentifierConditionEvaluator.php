@@ -26,6 +26,11 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
             return false;
         }
 
+        // A missing or unreadable member list isn't an empty segment: nothing matches it.
+        if ($this->valuesAreMembers() && $condition->hasReadableValues() === false) {
+            return false;
+        }
+
         [$comparer, $negate] = $this->operatorEvaluator->normalizeOperator($condition->getComparer());
 
         // Only values for the context's type take part. A value without a type applies to every type.

@@ -185,6 +185,45 @@ final class DeliveredRuleShapeTest extends TestCase
         );
     }
 
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function unreadableMemberListProvider(): iterable
+    {
+        $lists = [
+            'missing' => [],
+            'null' => ['values' => null],
+            'not a list' => ['values' => 7],
+            'number entry' => ['values' => [7]],
+            'entry without an identifier' => ['values' => [['id' => 'user-1']]],
+            'partly unreadable' => ['values' => [['identifier' => 'user-9', 'type' => 'user'], []]],
+        ];
+
+        foreach ($lists as $name => $data) {
+            foreach (['equal', 'notequal', 'in', 'notin'] as $comparer) {
+                yield "{$comparer}: {$name}" => [$data, $comparer];
+            }
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    #[DataProvider('unreadableMemberListProvider')]
+    public function test_segment_without_a_readable_member_list_never_matches(array $data, string $comparer): void
+    {
+        $condition = Condition::fromArray(['selector' => 'segment', 'comparer' => $comparer] + $data);
+        // Loaded rules are written to the cache and read back.
+        $cached = json_decode((string) json_encode($condition->jsonSerialize()), true);
+        $this->assertIsArray($cached);
+
+        $evaluator = new ConditionEvaluator(new OperatorEvaluator());
+        $context = Context::single('user', 'user-1');
+
+        $this->assertFalse($evaluator->evaluate($condition, $context));
+        $this->assertFalse($evaluator->evaluate(Condition::fromArray($cached), $context));
+    }
+
     public function test_segment_equal_compares_identifiers_exactly(): void
     {
         $values = [['identifier' => '1000', 'type' => 'user']];
