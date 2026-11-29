@@ -26,6 +26,15 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
             return false;
         }
 
+        [$comparer, $negate] = $this->operatorEvaluator->normalizeOperator($condition->getComparer());
+
+        // Nothing is in an empty segment, so only "notin" and "notequal" match one.
+        if ($condition->getValues() === []) {
+            return $this->noValuesMeansEmptySet()
+                && $negate === true
+                && in_array($comparer, ['equal', 'in'], true) === true;
+        }
+
         // Only values for the context's type take part. A value without a type applies to every type.
         $candidates = array_values(array_map(
             static fn (ConditionValue $value): string => $value->getIdentifier(),
@@ -36,16 +45,23 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
             ),
         ));
 
-        // With nothing to compare against, the rule does not match, negated or not.
+        // With no value for this type there is nothing to compare against, so the rule does not match, negated or not.
         if ($candidates === []) {
             return false;
         }
 
         // Match the positive comparer against all values, then negate the result: "notin" means the identifier is
         // none of them, not that it differs from at least one.
-        [$comparer, $negate] = $this->operatorEvaluator->normalizeOperator($condition->getComparer());
-
         return $this->matchesAny($comparer, $identifier, $candidates) !== $negate;
+    }
+
+    /**
+     * Whether a rule with no values at all describes a set with nothing in it. When it does not, the rule has nothing
+     * to compare against and never matches.
+     */
+    protected function noValuesMeansEmptySet(): bool
+    {
+        return false;
     }
 
     /**

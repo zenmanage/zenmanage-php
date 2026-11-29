@@ -165,11 +165,45 @@ final class DeliveredRuleShapeTest extends TestCase
         );
     }
 
-    #[DataProvider('identifierComparerProvider')]
-    public function test_rule_with_empty_values_never_matches(string $selector, string $comparer): void
+    /**
+     * No values means an empty segment, which every identified context is outside of. A context rule without values
+     * has nothing to compare against.
+     *
+     * @return array<string, array{string, string, bool}>
+     */
+    public static function emptyValuesProvider(): array
     {
-        $this->assertFalse(
+        return [
+            'context equal' => ['context', 'equal', false],
+            'context notequal' => ['context', 'notequal', false],
+            'context in' => ['context', 'in', false],
+            'context notin' => ['context', 'notin', false],
+            'segment equal' => ['segment', 'equal', false],
+            'segment notequal' => ['segment', 'notequal', true],
+            'segment in' => ['segment', 'in', false],
+            'segment notin' => ['segment', 'notin', true],
+            'segment not_equal spelling' => ['segment', 'not_equal', true],
+            'segment not_in spelling' => ['segment', 'not_in', true],
+            'segment notcontains, which segments do not support' => ['segment', 'notcontains', false],
+        ];
+    }
+
+    #[DataProvider('emptyValuesProvider')]
+    public function test_rule_with_empty_values(string $selector, string $comparer, bool $expected): void
+    {
+        $this->assertSame(
+            $expected,
             $this->evaluateCriteria($selector, null, $comparer, [], Context::single('user', 'user-1')),
+        );
+    }
+
+    #[DataProvider('identifierComparerProvider')]
+    public function test_context_without_an_identifier_is_not_outside_an_empty_segment(
+        string $selector,
+        string $comparer,
+    ): void {
+        $this->assertFalse(
+            $this->evaluateCriteria($selector, null, $comparer, [], new Context('user', 'Anonymous')),
         );
     }
 

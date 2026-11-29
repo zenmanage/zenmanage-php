@@ -12,6 +12,7 @@ Some contexts will receive different values after upgrading, because these targe
 
 - Context and segment `in` rules now match listed contexts and segment members. Previously they never matched.
 - Context and segment `notin` rules no longer match the contexts they exclude.
+- Segment `notin` and `notequal` rules now match when the segment has no members. Previously they never matched.
 - Context and segment `notequal` rules with two or more values (including a segment with two or more members) no longer match a context that is one of them.
 - Attribute `isnull` rules now match when the attribute is missing or has no values. Previously they never matched.
 - Attribute `notnull` rules no longer match an attribute that has no values.
