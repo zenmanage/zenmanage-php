@@ -59,7 +59,7 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
         }
 
         foreach ($candidates as $candidate) {
-            if ($this->operatorEvaluator->evaluate($comparer, $identifier, $candidate)) {
+            if ($this->operatorEvaluator->evaluate($comparer, $identifier, $candidate) === true) {
                 return true;
             }
         }

@@ -108,7 +108,7 @@ final class AttributeConditionEvaluator implements ConditionEvaluatorInterface
             fn ($value): bool => $this->operatorEvaluator->evaluate('isnull', $value, null),
         );
 
-        if ($negate) {
+        if ($negate === true) {
             return $values !== [] && $nullValues === [];
         }
 
