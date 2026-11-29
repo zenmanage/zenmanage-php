@@ -27,7 +27,7 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
         }
 
         // A missing or unreadable member list isn't an empty segment: nothing matches it.
-        if ($this->valuesAreMembers() && $condition->hasReadableValues() === false) {
+        if ($this->valuesAreMembers() === true && $condition->hasReadableValues() === false) {
             return false;
         }
 
@@ -46,7 +46,7 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
         // With no value for this type there is nothing to compare against, so the rule does not match, negated or not.
         // A member list is different: nobody of this type is in it, so only "notin" and "notequal" match.
         if ($candidates === []) {
-            return $this->valuesAreMembers()
+            return $this->valuesAreMembers() === true
                 && $negate === true
                 && in_array($comparer, ['equal', 'in'], true) === true;
         }

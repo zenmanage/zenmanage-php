@@ -105,7 +105,7 @@ final class Condition implements JsonSerializable
             'selector_subtype' => $this->selectorSubtype,
             'comparer' => $this->comparer,
             // Null keeps unreadable values from coming back out of the cache as an empty list.
-            'values' => $this->valuesReadable ? array_map(fn ($v) => $v->jsonSerialize(), $this->values) : null,
+            'values' => $this->valuesReadable === true ? array_map(fn ($v) => $v->jsonSerialize(), $this->values) : null,
         ];
     }
 }
