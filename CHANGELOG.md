@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.2] - 2026-11-29
+
 ### Fixed
 Some contexts will receive different values after upgrading, because these targeting rules were evaluated wrongly. Check your `in`, `notin`, `notequal`, `isnull` and `notnull` rules first.
 
