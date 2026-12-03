@@ -162,9 +162,10 @@ final class DeliveredRuleShapeTest extends TestCase
     {
         return [
             'context equal' => ['context', 'equal', false],
-            'context notequal' => ['context', 'notequal', false],
+            'context notequal' => ['context', 'notequal', true],
             'context in' => ['context', 'in', false],
-            'context notin' => ['context', 'notin', false],
+            'context notin' => ['context', 'notin', true],
+            'context notcontains' => ['context', 'notcontains', false],
             'segment equal' => ['segment', 'equal', false],
             'segment notequal' => ['segment', 'notequal', true],
             'segment in' => ['segment', 'in', false],

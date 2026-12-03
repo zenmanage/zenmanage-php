@@ -7,10 +7,16 @@ namespace Zenmanage\Rules\Evaluator\Conditions;
 use Zenmanage\Flags\Context\Attribute;
 use Zenmanage\Flags\Context\Context;
 use Zenmanage\Rules\Condition;
+use Zenmanage\Rules\ConditionValue;
 use Zenmanage\Rules\Evaluator\OperatorEvaluator;
 
 final class AttributeConditionEvaluator implements ConditionEvaluatorInterface
 {
+    /**
+     * The comparers whose negated forms ("notequal", "notin", …) match when the attribute is missing.
+     */
+    private const NEGATABLE_COMPARERS = ['equal', 'in', 'contains', 'startswith', 'endswith', 'regex'];
+
     public function __construct(private readonly OperatorEvaluator $operatorEvaluator)
     {
     }
@@ -39,55 +45,41 @@ final class AttributeConditionEvaluator implements ConditionEvaluatorInterface
             return $this->evaluateNullComparer($attribute, $negate);
         }
 
-        if ($attribute === null) {
+        // With no condition values there is nothing to compare: only a negated comparer on a present attribute matches,
+        // and "notin" also needs the attribute to have a value.
+        if ($conditionValues === []) {
+            return $negate === true
+                && $attribute !== null
+                && ($baseComparer !== 'in' || $attribute->getValues() !== []);
+        }
+
+        // Negating a comparer this release doesn't know must not turn a missing attribute into a match.
+        if ($attribute === null && in_array($baseComparer, self::NEGATABLE_COMPARERS, true) === false) {
             return false;
         }
 
-        $attributeValues = $attribute->getValues();
+        $expectedValues = array_values(array_map(
+            static fn (ConditionValue $value): string => $value->getIdentifier(),
+            $conditionValues,
+        ));
 
-        // For list-based operators (in / not_in), pass all condition values as an array
-        if ($this->isListOperator($comparer)) {
-            $expectedArray = array_map(
-                static fn ($cv) => $cv->getIdentifier(),
-                $conditionValues
-            );
-            foreach ($attributeValues as $attributeValue) {
-                if ($this->operatorEvaluator->evaluate($comparer, $attributeValue, $expectedArray)) {
-                    return true;
-                }
-            }
+        // Match the positive comparer against all values, then negate the result: "notin" and "notcontains" mean that
+        // no attribute value matches, which includes there being no attribute value at all.
+        return $this->matchesAny($baseComparer, $attribute?->getValues() ?? [], $expectedValues) !== $negate;
+    }
 
-            return false;
-        }
-
-        // For negated operators (notequal, notcontains, notstartswith, notendswith, …),
-        // evaluate the positive version across ALL attribute values and negate the aggregate.
-        // "notcontains X" means NO attribute value contains X — not "any value doesn't contain X".
-        if ($this->isNegatedOperator($comparer)) {
-            $positiveComparer = $this->toPositiveOperator($comparer);
-            foreach ($attributeValues as $attributeValue) {
-                foreach ($conditionValues as $conditionValue) {
-                    $expectedValue = $conditionValue->getIdentifier();
-                    if ($this->operatorEvaluator->evaluate($positiveComparer, $attributeValue, $expectedValue)) {
-                        return false; // a positive match found → negated result is false
-                    }
-                }
-            }
-
-            return true; // no positive match found → negated result is true
-        }
+    /**
+     * @param array<string> $attributeValues
+     * @param list<string> $expectedValues
+     */
+    private function matchesAny(string $comparer, array $attributeValues, array $expectedValues): bool
+    {
+        // "in" takes the whole list. Every other comparer takes one value at a time.
+        $operands = $comparer === 'in' ? [$expectedValues] : $expectedValues;
 
         foreach ($attributeValues as $attributeValue) {
-            foreach ($conditionValues as $conditionValue) {
-                $expectedValue = $conditionValue->getIdentifier();
-
-                $result = $this->operatorEvaluator->evaluate(
-                    $comparer,
-                    $attributeValue,
-                    $expectedValue
-                );
-
-                if ($result === true) {
+            foreach ($operands as $operand) {
+                if ($this->operatorEvaluator->evaluate($comparer, $attributeValue, $operand) === true) {
                     return true;
                 }
             }
@@ -113,32 +105,5 @@ final class AttributeConditionEvaluator implements ConditionEvaluatorInterface
         }
 
         return count($nullValues) === count($values);
-    }
-
-    private function isListOperator(string $operator): bool
-    {
-        $normalized = strtolower(str_replace(['-', ' ', '_'], '', $operator));
-
-        return in_array($normalized, ['in', 'notin'], true);
-    }
-
-    private function isNegatedOperator(string $operator): bool
-    {
-        $op = strtolower(str_replace(['-', ' '], '', $operator));
-
-        return str_starts_with($op, 'not_') || str_starts_with($op, 'not');
-    }
-
-    private function toPositiveOperator(string $operator): string
-    {
-        $op = strtolower(str_replace(['-', ' '], '', $operator));
-        if (str_starts_with($op, 'not_')) {
-            return substr($op, 4);
-        }
-        if (str_starts_with($op, 'not')) {
-            return substr($op, 3);
-        }
-
-        return $op;
     }
 }

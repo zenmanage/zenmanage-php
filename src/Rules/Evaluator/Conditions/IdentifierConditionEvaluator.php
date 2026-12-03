@@ -22,43 +22,52 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
     public function evaluate(Condition $condition, Context $context): bool
     {
         $identifier = $context->getIdentifier();
-        if ($identifier === null) {
+        if ($identifier === null || $identifier === '') {
             return false;
         }
 
-        // A missing or unreadable member list isn't an empty segment: nothing matches it.
-        if ($this->valuesAreMembers() === true && $condition->hasReadableValues() === false) {
+        // An entry without an identifier isn't a target.
+        $targets = array_filter(
+            $condition->getValues(),
+            static fn (ConditionValue $value): bool => $value->getIdentifier() !== '',
+        );
+
+        // An empty member list is an empty segment, but a missing or unreadable one matches nothing. A rule that lists
+        // contexts and has none matches nothing either.
+        $comparable = $this->valuesAreMembers() === true ? $condition->hasReadableValues() : $targets !== [];
+        if ($comparable === false) {
             return false;
         }
 
         [$comparer, $negate] = $this->operatorEvaluator->normalizeOperator($condition->getComparer());
 
-        // Only values for the context's type take part. A value without a type applies to every type.
+        // Only targets for the context's type take part. A target without a type applies to every type.
         $candidates = array_values(array_map(
             static fn (ConditionValue $value): string => $value->getIdentifier(),
             array_filter(
-                $condition->getValues(),
+                $targets,
                 static fn (ConditionValue $value): bool => $value->getType() === null
                     || $value->getType() === $context->getType(),
             ),
         ));
 
-        // With no value for this type there is nothing to compare against, so the rule does not match, negated or not.
-        // A member list is different: nobody of this type is in it, so only "notin" and "notequal" match.
-        if ($candidates === []) {
-            return $this->valuesAreMembers() === true
-                && $negate === true
-                && in_array($comparer, ['equal', 'in'], true) === true;
+        // "equal" and "in" ask whether the context is listed, comparing identifiers exactly. "notequal" and "notin" are
+        // the exact opposite, including when no target applies to the context's type.
+        if ($comparer === 'equal' || $comparer === 'in') {
+            return in_array($identifier, $candidates, true) !== $negate;
         }
 
-        // Match the positive comparer against all values, then negate the result: "notin" means the identifier is
-        // none of them, not that it differs from at least one.
+        // Every other comparer needs a target that applies, negated or not.
+        if ($candidates === []) {
+            return false;
+        }
+
+        // Match the positive comparer against all targets, then negate the result.
         return $this->matchesAny($comparer, $identifier, $candidates) !== $negate;
     }
 
     /**
-     * Whether the values are the member list of a set the context is either in or outside. When they are not, a rule
-     * with nothing to compare against never matches.
+     * Whether the values are the member list of a set the context is either in or outside, which may be empty.
      */
     protected function valuesAreMembers(): bool
     {
@@ -68,13 +77,8 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
     /**
      * @param list<string> $candidates
      */
-    protected function matchesAny(string $comparer, string $identifier, array $candidates): bool
+    private function matchesAny(string $comparer, string $identifier, array $candidates): bool
     {
-        // "in" takes the whole list. Every other comparer takes one value at a time.
-        if ($comparer === 'in') {
-            return $this->operatorEvaluator->evaluate($comparer, $identifier, $candidates);
-        }
-
         foreach ($candidates as $candidate) {
             if ($this->operatorEvaluator->evaluate($comparer, $identifier, $candidate) === true) {
                 return true;
