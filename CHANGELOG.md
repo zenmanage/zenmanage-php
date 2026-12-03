@@ -17,6 +17,7 @@ Negated targeting rules are now the exact opposite of their positive form. Some 
 - Context `equal` and `notequal` rules compare identifiers exactly, as segment rules do, so `1e3` is no longer treated as a listed `1000`.
 - A context or segment target written as a plain string now applies to every context type. Previously it applied to none, so a segment `notin` rule could match a context it listed.
 - A context rule entry without an identifier is no longer counted as a target. A context or segment rule whose values are a single object, not a list, matches nothing.
+- A rule with a value that can't be read, beside others that can, now evaluates the same before and after it is cached.
 
 ## [5.2.2] - 2026-11-29
 

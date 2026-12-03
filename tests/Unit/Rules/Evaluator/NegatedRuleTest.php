@@ -283,6 +283,58 @@ final class NegatedRuleTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function partlyUnreadableProvider(): iterable
+    {
+        $contextTargets = [['identifier' => 'alice', 'type' => 'user'], [], 7];
+        $attributeValues = ['staff', 7, null];
+
+        foreach (['equal', 'in', 'notequal', 'notin', 'notcontains'] as $comparer) {
+            yield "context {$comparer}" => [['selector' => 'context', 'comparer' => $comparer, 'values' => $contextTargets]];
+            yield "segment {$comparer}" => [['selector' => 'segment', 'comparer' => $comparer, 'values' => $contextTargets]];
+            yield "attribute {$comparer}" => [
+                ['selector' => 'attribute', 'selector_subtype' => 'groups', 'comparer' => $comparer, 'values' => $attributeValues],
+            ];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $criteria
+     */
+    #[DataProvider('partlyUnreadableProvider')]
+    public function test_a_partly_unreadable_condition_evaluates_the_same_after_caching(array $criteria): void
+    {
+        $loaded = Condition::fromArray($criteria);
+        $cached = $this->throughCache($loaded);
+        $cachedTwice = $this->throughCache($cached);
+        $evaluator = new ConditionEvaluator(new OperatorEvaluator());
+
+        $contexts = [
+            Context::single('user', 'alice'),
+            Context::single('user', 'bob'),
+            Context::single('organization', 'acme'),
+            $this->withGroups(['staff']),
+            $this->withGroups(['ops']),
+        ];
+
+        foreach ($contexts as $context) {
+            $expected = $evaluator->evaluate($loaded, $context);
+
+            $this->assertSame($expected, $evaluator->evaluate($cached, $context));
+            $this->assertSame($expected, $evaluator->evaluate($cachedTwice, $context));
+        }
+    }
+
+    private function throughCache(Condition $condition): Condition
+    {
+        $data = json_decode((string) json_encode($condition), true);
+        $this->assertIsArray($data);
+
+        return Condition::fromArray($data);
+    }
+
+    /**
      * @param list<string> $groups
      */
     private function withGroups(array $groups): Context
