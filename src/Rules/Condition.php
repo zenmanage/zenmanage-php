@@ -60,11 +60,19 @@ final class Condition implements JsonSerializable
      */
     public static function fromArray(array $data): self
     {
-        $values = [];
-        $valuesReadable = isset($data['values']) === true && is_array($data['values']) === true;
+        $selector = isset($data['selector']) && is_string($data['selector']) ? $data['selector'] : '';
+        $rawValues = isset($data['values']) === true && is_array($data['values']) === true ? $data['values'] : null;
 
-        if (isset($data['values']) === true && is_array($data['values']) === true) {
-            foreach ($data['values'] as $valueData) {
+        // A single object is not a list of targets or members.
+        if ($selector !== 'attribute' && $rawValues !== null && array_is_list($rawValues) === false) {
+            $rawValues = null;
+        }
+
+        $values = [];
+        $valuesReadable = $rawValues !== null;
+
+        if ($rawValues !== null) {
+            foreach ($rawValues as $valueData) {
                 if (
                     is_string($valueData) === false
                     && (is_array($valueData) === false || is_string($valueData['identifier'] ?? null) === false)
@@ -77,13 +85,12 @@ final class Condition implements JsonSerializable
                     $values[] = ConditionValue::fromArray($valueData);
                 } elseif (is_string($valueData) === true) {
                     // For attribute selector, values are plain strings
-                    // Convert to ConditionValue format with empty type
-                    $values[] = new ConditionValue($valueData, '');
+                    // Convert to ConditionValue format without a type
+                    $values[] = new ConditionValue($valueData, null);
                 }
             }
         }
 
-        $selector = isset($data['selector']) && is_string($data['selector']) ? $data['selector'] : '';
         $comparer = isset($data['comparer']) && is_string($data['comparer']) ? $data['comparer'] : '';
 
         return new self(
@@ -100,12 +107,19 @@ final class Condition implements JsonSerializable
      */
     public function jsonSerialize(): array
     {
+        $values = array_map(static fn (ConditionValue $value): array => $value->jsonSerialize(), $this->values);
+
+        // A condition read back from the cache must evaluate as it did before. A null entry stands for what couldn't be
+        // read, beside the values that could. With none that could, the whole list is null, which isn't an empty list.
+        if ($this->valuesReadable === false) {
+            $values = $values === [] ? null : [...array_values($values), null];
+        }
+
         return [
             'selector' => $this->selector,
             'selector_subtype' => $this->selectorSubtype,
             'comparer' => $this->comparer,
-            // Null keeps unreadable values from coming back out of the cache as an empty list.
-            'values' => $this->valuesReadable === true ? array_map(fn ($v) => $v->jsonSerialize(), $this->values) : null,
+            'values' => $values,
         ];
     }
 }

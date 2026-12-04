@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+Negated targeting rules are now the exact opposite of their positive form. Some contexts will receive different values after upgrading, so check your `notequal`, `notin`, `notcontains`, `notstartswith`, `notendswith` and `notregex` rules first.
+
+- Attribute `notin` rules no longer match when any value of the attribute is in the list. Previously one value outside the list was enough.
+- Attribute `notequal`, `notin`, `notcontains`, `notstartswith`, `notendswith` and `notregex` rules now match a context that doesn't have the attribute. Previously they did not match. `notin` also matches an attribute that is present with no values. A rule with no condition values behaves as before.
+- Context `notin` and `notequal` rules now match when no target applies to the context's type, such as an organization when only users are listed. Previously they did not match.
+- Context and segment rules no longer match a context whose identifier is an empty string.
+- Context `equal` and `notequal` rules compare identifiers exactly, as segment rules do, so `1e3` is no longer treated as a listed `1000`.
+- A context or segment target written as a plain string now applies to every context type. Previously it applied to none, so a segment `notin` rule could match a context it listed.
+- A context rule entry without an identifier is no longer counted as a target. A context or segment rule whose values are a single object, not a list, matches nothing.
+- A rule with a value that can't be read, beside others that can, now evaluates the same before and after it is cached.
+
 ## [5.2.2] - 2026-11-29
 
 ### Fixed
