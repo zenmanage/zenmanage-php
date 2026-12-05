@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.3] - 2026-12-04
+
 ### Fixed
 Negated targeting rules are now the exact opposite of their positive form. Some contexts will receive different values after upgrading, so check your `notequal`, `notin`, `notcontains`, `notstartswith`, `notendswith` and `notregex` rules first.
 
