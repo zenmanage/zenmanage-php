@@ -19,7 +19,7 @@ use Zenmanage\Flags\Context\Context;
 final class ApiClient implements ApiClientInterface
 {
     private const DEFAULT_API_ENDPOINT = 'https://api.zenmanage.com';
-    private const RULES_PATH = '/v1/flag-json';
+    private const RULES_PATH = 'v1/flag-json';
     private const MAX_RETRIES = 3;
     private const RETRY_DELAY_MS = 100;
     private const DEFAULT_SDK_VERSION = '5.2.3';
@@ -43,7 +43,7 @@ final class ApiClient implements ApiClientInterface
         $this->sdkVersion = $this->resolveSdkVersion($sdkVersion);
 
         $this->httpClient = $httpClient ?? new Client([
-            'base_uri' => $this->apiEndpoint,
+            'base_uri' => $this->baseUri(),
             'timeout' => 10.0,
             'headers' => [
                 'Accept' => 'application/json',
@@ -51,6 +51,15 @@ final class ApiClient implements ApiClientInterface
                 'X-ZEN-CLIENT-AGENT' => $this->clientAgent . '/' . $this->sdkVersion,
             ],
         ]);
+    }
+
+    /**
+     * The endpoint with one trailing slash. Request paths are relative to it, so a path on the
+     * endpoint, such as a proxy prefix, is kept.
+     */
+    private function baseUri(): string
+    {
+        return rtrim($this->apiEndpoint, '/') . '/';
     }
 
     private function resolveClientAgent(?string $clientAgent): string
@@ -142,7 +151,7 @@ final class ApiClient implements ApiClientInterface
                     }
                 }
 
-                $this->httpClient->post('/v1/flags/' . rawurlencode($flagKey) . '/usage', [
+                $this->httpClient->post('v1/flags/' . rawurlencode($flagKey) . '/usage', [
                     'headers' => $headers,
                 ]);
 
@@ -190,7 +199,7 @@ final class ApiClient implements ApiClientInterface
     private function fetchRulesWithRetry(int $attempt): RulesResponse
     {
         $this->logger->debug('Fetching rules metadata from API', [
-            'endpoint' => $this->apiEndpoint . self::RULES_PATH,
+            'endpoint' => $this->baseUri() . self::RULES_PATH,
             'attempt' => $attempt + 1,
         ]);
 
