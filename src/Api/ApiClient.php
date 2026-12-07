@@ -6,6 +6,7 @@ namespace Zenmanage\Api;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\Uri;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Zenmanage\Api\Response\RulesResponse;
@@ -19,7 +20,7 @@ use Zenmanage\Flags\Context\Context;
 final class ApiClient implements ApiClientInterface
 {
     private const DEFAULT_API_ENDPOINT = 'https://api.zenmanage.com';
-    private const RULES_PATH = '/v1/flag-json';
+    private const RULES_PATH = 'v1/flag-json';
     private const MAX_RETRIES = 3;
     private const RETRY_DELAY_MS = 100;
     private const DEFAULT_SDK_VERSION = '5.2.3';
@@ -43,14 +44,39 @@ final class ApiClient implements ApiClientInterface
         $this->sdkVersion = $this->resolveSdkVersion($sdkVersion);
 
         $this->httpClient = $httpClient ?? new Client([
-            'base_uri' => $this->apiEndpoint,
+            'base_uri' => $this->baseUri(),
             'timeout' => 10.0,
             'headers' => [
                 'Accept' => 'application/json',
-                'X-ZEN-API-KEY' => $this->environmentToken,
                 'X-ZEN-CLIENT-AGENT' => $this->clientAgent . '/' . $this->sdkVersion,
             ],
         ]);
+    }
+
+    /**
+     * The endpoint with its path ending in one slash. Request paths are relative to it, so a path
+     * on the endpoint, such as a proxy prefix, is kept. A query or fragment means nothing on a
+     * base URI, so it is left out.
+     */
+    private function baseUri(): string
+    {
+        $endpoint = new Uri($this->apiEndpoint);
+
+        return (string) $endpoint
+            ->withPath(rtrim($endpoint->getPath(), '/') . '/')
+            ->withQuery('')
+            ->withFragment('');
+    }
+
+    /**
+     * Headers for requests to the API. The key is not a default header, because the same client
+     * downloads the rules file from the CDN, which has no use for it.
+     *
+     * @return array<string, string>
+     */
+    private function apiHeaders(): array
+    {
+        return ['X-ZEN-API-KEY' => $this->environmentToken];
     }
 
     private function resolveClientAgent(?string $clientAgent): string
@@ -127,7 +153,7 @@ final class ApiClient implements ApiClientInterface
                 ]);
 
                 // Build headers with optional context
-                $headers = [];
+                $headers = $this->apiHeaders();
                 if ($context !== null && $this->shouldSendContext($context) === true) {
                     $encodedContext = json_encode($context->jsonSerialize());
                     if ($encodedContext !== false) {
@@ -142,7 +168,7 @@ final class ApiClient implements ApiClientInterface
                     }
                 }
 
-                $this->httpClient->post('/v1/flags/' . rawurlencode($flagKey) . '/usage', [
+                $this->httpClient->post('v1/flags/' . rawurlencode($flagKey) . '/usage', [
                     'headers' => $headers,
                 ]);
 
@@ -190,7 +216,7 @@ final class ApiClient implements ApiClientInterface
     private function fetchRulesWithRetry(int $attempt): RulesResponse
     {
         $this->logger->debug('Fetching rules metadata from API', [
-            'endpoint' => $this->apiEndpoint . self::RULES_PATH,
+            'endpoint' => $this->baseUri() . self::RULES_PATH,
             'attempt' => $attempt + 1,
         ]);
 
@@ -220,7 +246,7 @@ final class ApiClient implements ApiClientInterface
      */
     private function getCdnRulesUrl(): string
     {
-        $response = $this->httpClient->get(self::RULES_PATH);
+        $response = $this->httpClient->get(self::RULES_PATH, ['headers' => $this->apiHeaders()]);
         $body = (string) $response->getBody();
 
         $metadata = json_decode($body, true);
