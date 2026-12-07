@@ -48,7 +48,6 @@ final class ApiClient implements ApiClientInterface
             'timeout' => 10.0,
             'headers' => [
                 'Accept' => 'application/json',
-                'X-ZEN-API-KEY' => $this->environmentToken,
                 'X-ZEN-CLIENT-AGENT' => $this->clientAgent . '/' . $this->sdkVersion,
             ],
         ]);
@@ -67,6 +66,17 @@ final class ApiClient implements ApiClientInterface
             ->withPath(rtrim($endpoint->getPath(), '/') . '/')
             ->withQuery('')
             ->withFragment('');
+    }
+
+    /**
+     * Headers for requests to the API. The key is not a default header, because the same client
+     * downloads the rules file from the CDN, which has no use for it.
+     *
+     * @return array<string, string>
+     */
+    private function apiHeaders(): array
+    {
+        return ['X-ZEN-API-KEY' => $this->environmentToken];
     }
 
     private function resolveClientAgent(?string $clientAgent): string
@@ -143,7 +153,7 @@ final class ApiClient implements ApiClientInterface
                 ]);
 
                 // Build headers with optional context
-                $headers = [];
+                $headers = $this->apiHeaders();
                 if ($context !== null && $this->shouldSendContext($context) === true) {
                     $encodedContext = json_encode($context->jsonSerialize());
                     if ($encodedContext !== false) {
@@ -236,7 +246,7 @@ final class ApiClient implements ApiClientInterface
      */
     private function getCdnRulesUrl(): string
     {
-        $response = $this->httpClient->get(self::RULES_PATH);
+        $response = $this->httpClient->get(self::RULES_PATH, ['headers' => $this->apiHeaders()]);
         $body = (string) $response->getBody();
 
         $metadata = json_decode($body, true);

@@ -73,7 +73,7 @@ final class ApiClientTest extends TestCase
 
         /** @var \Mockery\Expectation $getMetadata */
         $getMetadata = $httpClient->shouldReceive('get');
-        $getMetadata->once()->with('v1/flag-json')->andReturn($metadata);
+        $getMetadata->once()->with('v1/flag-json', Mockery::any())->andReturn($metadata);
 
         /** @var \Mockery\Expectation $getRules */
         $getRules = $httpClient->shouldReceive('get');
@@ -91,7 +91,7 @@ final class ApiClientTest extends TestCase
         $httpClient = Mockery::mock(Client::class);
         /** @var \Mockery\Expectation $get */
         $get = $httpClient->shouldReceive('get');
-        $get->once()->with('v1/flag-json')->andReturn(new Response(200, [], 'not-json'));
+        $get->once()->with('v1/flag-json', Mockery::any())->andReturn(new Response(200, [], 'not-json'));
 
         $client = $this->makeClient($httpClient);
 
@@ -106,7 +106,7 @@ final class ApiClientTest extends TestCase
 
         /** @var \Mockery\Expectation $get */
         $get = $httpClient->shouldReceive('get');
-        $get->times(3)->with('v1/flag-json')->andThrow($exception);
+        $get->times(3)->with('v1/flag-json', Mockery::any())->andThrow($exception);
 
         $client = $this->makeClient($httpClient);
 
@@ -224,7 +224,7 @@ final class ApiClientTest extends TestCase
         $this->assertSame('zenmanage-laravel/9.9.9', $headers['X-ZEN-CLIENT-AGENT']);
     }
 
-    public function testClientHeadersUseZenApiKeyPrefix(): void
+    public function testDefaultHeadersDoNotCarryTheApiKey(): void
     {
         $client = new ApiClient(environmentToken: 'env-token');
 
@@ -238,8 +238,7 @@ final class ApiClientTest extends TestCase
         $headers = $httpClient->getConfig('headers');
 
         $this->assertIsArray($headers);
-        $this->assertArrayHasKey('X-ZEN-API-KEY', $headers);
-        $this->assertSame('env-token', $headers['X-ZEN-API-KEY']);
+        $this->assertArrayNotHasKey('X-ZEN-API-KEY', $headers);
         $this->assertArrayNotHasKey('X-API-Key', $headers);
     }
 
@@ -264,7 +263,7 @@ final class ApiClientTest extends TestCase
 
         /** @var \Mockery\Expectation $get */
         $get = $httpClient->shouldReceive('get');
-        $get->times(1)->with('v1/flag-json')->andReturn(new Response(200, [], json_encode([
+        $get->times(1)->with('v1/flag-json', Mockery::any())->andReturn(new Response(200, [], json_encode([
             'data' => ['cdn' => 'http://internal-host', 'path' => '/rules.json'],
         ]) ?: ''));
 
@@ -369,12 +368,10 @@ final class ApiClientTest extends TestCase
     #[DataProvider('apiEndpoints')]
     public function testRulesRequestKeepsEndpointPath(string $apiEndpoint, string $prefix): void
     {
-        /** @var \ArrayObject<int, string> $sent */
+        /** @var \ArrayObject<int, RequestInterface> $sent */
         $sent = new \ArrayObject();
         $client = $this->makeRecordingClient($apiEndpoint, $sent, [
-            new Response(200, [], json_encode([
-                'data' => ['cdn' => 'https://cdn.example.com', 'path' => '/rules.json'],
-            ], JSON_THROW_ON_ERROR)),
+            $this->metadataResponse(),
             new Response(200, [], $this->rulesFixture()),
         ]);
 
@@ -382,27 +379,64 @@ final class ApiClientTest extends TestCase
 
         $this->assertSame(
             [$prefix . '/v1/flag-json', 'https://cdn.example.com/rules.json'],
-            $sent->getArrayCopy(),
+            $this->urls($sent),
         );
     }
 
     #[DataProvider('apiEndpoints')]
     public function testUsageRequestKeepsEndpointPath(string $apiEndpoint, string $prefix): void
     {
-        /** @var \ArrayObject<int, string> $sent */
+        /** @var \ArrayObject<int, RequestInterface> $sent */
         $sent = new \ArrayObject();
         $client = $this->makeRecordingClient($apiEndpoint, $sent, [new Response(200)]);
 
         $client->reportUsage('flag/key');
 
-        $this->assertSame([$prefix . '/v1/flags/flag%2Fkey/usage'], $sent->getArrayCopy());
+        $this->assertSame([$prefix . '/v1/flags/flag%2Fkey/usage'], $this->urls($sent));
+    }
+
+    public function testApiKeyIsSentToTheApiAndNotToTheCdn(): void
+    {
+        /** @var \ArrayObject<int, RequestInterface> $sent */
+        $sent = new \ArrayObject();
+        $client = $this->makeRecordingClient('https://api.example.com', $sent, [
+            $this->metadataResponse(),
+            new Response(200, [], $this->rulesFixture()),
+            new Response(200),
+        ]);
+
+        $client->getRules();
+        $client->reportUsage('flag-key');
+
+        [$metadata, $rules, $usage] = array_values($sent->getArrayCopy());
+        $this->assertSame('env-token', $metadata->getHeaderLine('X-ZEN-API-KEY'));
+        $this->assertSame('env-token', $usage->getHeaderLine('X-ZEN-API-KEY'));
+        $this->assertSame('cdn.example.com', $rules->getUri()->getHost());
+        $this->assertFalse($rules->hasHeader('X-ZEN-API-KEY'));
+        $this->assertSame($metadata->getHeaderLine('X-ZEN-CLIENT-AGENT'), $rules->getHeaderLine('X-ZEN-CLIENT-AGENT'));
+    }
+
+    private function metadataResponse(): Response
+    {
+        return new Response(200, [], json_encode([
+            'data' => ['cdn' => 'https://cdn.example.com', 'path' => '/rules.json'],
+        ], JSON_THROW_ON_ERROR));
     }
 
     /**
-     * An ApiClient that records each URL it requests. Requests are resolved against the base URI
-     * the SDK configures for this endpoint, then answered from the queued responses.
+     * @param \ArrayObject<int, RequestInterface> $sent
+     * @return array<int, string>
+     */
+    private function urls(\ArrayObject $sent): array
+    {
+        return array_map(static fn (RequestInterface $request): string => (string) $request->getUri(), $sent->getArrayCopy());
+    }
+
+    /**
+     * An ApiClient that records each request it sends. Requests use the base URI and default
+     * headers the SDK configures for this endpoint, and are answered from the queued responses.
      *
-     * @param \ArrayObject<int, string> $sent
+     * @param \ArrayObject<int, RequestInterface> $sent
      * @param list<Response> $responses
      */
     private function makeRecordingClient(string $apiEndpoint, \ArrayObject $sent, array $responses): ApiClient
@@ -415,10 +449,17 @@ final class ApiClientTest extends TestCase
         $defaultClient = $readHttpClient(new ApiClient(environmentToken: 'env-token', apiEndpoint: $apiEndpoint));
         $baseUri = $defaultClient->getConfig('base_uri');
         $this->assertInstanceOf(UriInterface::class, $baseUri);
+        $configured = $defaultClient->getConfig('headers');
+        $this->assertIsArray($configured);
+        $headers = [];
+        foreach ($configured as $name => $value) {
+            $this->assertIsString($value);
+            $headers[(string) $name] = $value;
+        }
 
         $stack = HandlerStack::create(new MockHandler($responses));
         $stack->push(Middleware::mapRequest(static function (RequestInterface $request) use ($sent): RequestInterface {
-            $sent->append((string) $request->getUri());
+            $sent->append($request);
 
             return $request;
         }));
@@ -426,7 +467,7 @@ final class ApiClientTest extends TestCase
         return new ApiClient(
             environmentToken: 'env-token',
             apiEndpoint: $apiEndpoint,
-            httpClient: new Client(['base_uri' => $baseUri, 'handler' => $stack]),
+            httpClient: new Client(['base_uri' => $baseUri, 'headers' => $headers, 'handler' => $stack]),
         );
     }
 }
