@@ -372,7 +372,7 @@ final class ApiClientTest extends TestCase
         $client = $this->makeRecordingClient($apiEndpoint, $sent, [
             new Response(200, [], json_encode([
                 'data' => ['cdn' => 'https://cdn.example.com', 'path' => '/rules.json'],
-            ]) ?: ''),
+            ], JSON_THROW_ON_ERROR)),
             new Response(200, [], $this->rulesFixture()),
         ]);
 
