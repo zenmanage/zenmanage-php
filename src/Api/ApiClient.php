@@ -6,6 +6,7 @@ namespace Zenmanage\Api;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\Uri;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Zenmanage\Api\Response\RulesResponse;
@@ -54,12 +55,18 @@ final class ApiClient implements ApiClientInterface
     }
 
     /**
-     * The endpoint with one trailing slash. Request paths are relative to it, so a path on the
-     * endpoint, such as a proxy prefix, is kept.
+     * The endpoint with its path ending in one slash. Request paths are relative to it, so a path
+     * on the endpoint, such as a proxy prefix, is kept. A query or fragment means nothing on a
+     * base URI, so it is left out.
      */
     private function baseUri(): string
     {
-        return rtrim($this->apiEndpoint, '/') . '/';
+        $endpoint = new Uri($this->apiEndpoint);
+
+        return (string) $endpoint
+            ->withPath(rtrim($endpoint->getPath(), '/') . '/')
+            ->withQuery('')
+            ->withFragment('');
     }
 
     private function resolveClientAgent(?string $clientAgent): string

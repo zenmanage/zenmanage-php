@@ -361,6 +361,8 @@ final class ApiClientTest extends TestCase
             'path' => ['http://host/prefix', 'http://host/prefix'],
             'path, trailing slash' => ['http://host/prefix/', 'http://host/prefix'],
             'nested path' => ['http://host/gateway/zenmanage', 'http://host/gateway/zenmanage'],
+            'path and query' => ['http://host/prefix?x=1', 'http://host/prefix'],
+            'path and fragment' => ['http://host/prefix#section', 'http://host/prefix'],
         ];
     }
 
