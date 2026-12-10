@@ -1,6 +1,6 @@
 {
     "name": "zenmanage/zenmanage-php",
-    "version": "5.2.3",
+    "version": "5.3.0",
     "description": "Official PHP SDK for Zenmanage feature flags with local evaluation",
     "type": "library",
     "license": "MIT",
