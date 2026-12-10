@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.3.0] - 2026-12-09
+
 ### Security
 - The API key is no longer sent when the rules file is downloaded from the CDN. Only requests to the API carry it. If you pass your own Guzzle client to `ApiClient`, you no longer need to set `X-ZEN-API-KEY` on it.
 
