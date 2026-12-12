@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `Zenmanage::flushUsageReports()` sends the queued usage reports now. Queue workers and other long-running processes should call it between pieces of work. ([ZEN-2546](https://linear.app/zenmanage/issue/ZEN-2546))
+
+### Fixed
+- A slow or failing usage report no longer delays `single()`, which could wait more than 30 seconds for it. `single()` and `reportUsage()` now queue the report, and it is sent when the script ends. Under PHP-FPM and LiteSpeed the response is finished and the session closed first. Each attempt now times out after 5 seconds instead of 10. If the API is unavailable, the rest of the queue is dropped. The queue holds 1000 reports for each client. ([ZEN-2546](https://linear.app/zenmanage/issue/ZEN-2546))
+
 ## [5.3.0] - 2026-12-09
 
 ### Security

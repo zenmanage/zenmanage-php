@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Zenmanage\Api;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Psr7\Uri;
 use Psr\Log\LoggerInterface;
@@ -23,6 +24,8 @@ final class ApiClient implements ApiClientInterface
     private const RULES_PATH = 'v1/flag-json';
     private const MAX_RETRIES = 3;
     private const RETRY_DELAY_MS = 100;
+    private const USAGE_TIMEOUT_SECONDS = 5.0;
+    private const MAX_QUEUED_USAGE_REPORTS = 1000;
     private const DEFAULT_SDK_VERSION = '5.3.0';
     private const PHP_CLIENT_AGENT = 'zenmanage-php';
     private const LARAVEL_CLIENT_AGENT = 'zenmanage-laravel';
@@ -30,6 +33,11 @@ final class ApiClient implements ApiClientInterface
     private readonly Client $httpClient;
     private readonly string $clientAgent;
     private readonly string $sdkVersion;
+
+    /** @var list<array{key: string, headers: array<string, string>}> */
+    private array $usageQueue = [];
+
+    private bool $usageQueueFull = false;
 
     public function __construct(
         private readonly string $environmentToken,
@@ -133,6 +141,9 @@ final class ApiClient implements ApiClientInterface
         return $this->throwFetchRulesException($lastException);
     }
 
+    /**
+     * Queue a usage report. It is sent when the script ends, or by flushUsageReports().
+     */
     public function reportUsage(string $flagKey, ?Context $context = null, mixed $defaultValue = null): void
     {
         if ($this->enableUsageReporting === false) {
@@ -143,59 +154,137 @@ final class ApiClient implements ApiClientInterface
             return;
         }
 
+        if (count($this->usageQueue) >= self::MAX_QUEUED_USAGE_REPORTS) {
+            if ($this->usageQueueFull === false) {
+                $this->usageQueueFull = true;
+                $this->logger->warning('Usage report queue is full, dropping new reports until it is flushed', [
+                    'limit' => self::MAX_QUEUED_USAGE_REPORTS,
+                ]);
+            }
+
+            return;
+        }
+
+        // Encoded now, so the report describes the context as it was when the flag was read
+        $this->usageQueue[] = ['key' => $flagKey, 'headers' => $this->usageHeaders($flagKey, $context, $defaultValue)];
+
+        PendingUsageReports::add($this);
+    }
+
+    /**
+     * Send the queued usage reports now. Never throws.
+     */
+    public function flushUsageReports(): void
+    {
+        PendingUsageReports::remove($this);
+
+        $reports = $this->usageQueue;
+        $this->usageQueue = [];
+        $this->usageQueueFull = false;
+
+        foreach ($reports as $index => $report) {
+            try {
+                if ($this->sendUsageReport($report['key'], $report['headers']) === true) {
+                    continue;
+                }
+            } catch (\Throwable $e) {
+                // Not an HTTP failure, such as a logger or a custom client throwing
+                $this->logger->warning('Failed to report flag usage', [
+                    'key' => $report['key'],
+                    'error' => $e->getMessage(),
+                ]);
+
+                continue;
+            }
+
+            // Trying the rest would hold the process for another round of timeouts each
+            $dropped = count($reports) - $index - 1;
+
+            if ($dropped > 0) {
+                $this->logger->warning('Usage reporting is unavailable, dropping the other queued reports', [
+                    'dropped' => $dropped,
+                ]);
+            }
+
+            return;
+        }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function usageHeaders(string $flagKey, ?Context $context, mixed $defaultValue): array
+    {
+        $headers = [];
+
+        if ($context !== null && $this->shouldSendContext($context) === true) {
+            $encodedContext = json_encode($context->jsonSerialize());
+            if ($encodedContext !== false) {
+                $headers['X-ZEN-CONTEXT'] = $encodedContext;
+            }
+        }
+
+        if ($defaultValue !== null) {
+            $encodedDefaultValue = json_encode([$flagKey => $defaultValue]);
+            if ($encodedDefaultValue !== false) {
+                $headers['X-ZEN-DEFAULT-VALUE'] = $encodedDefaultValue;
+            }
+        }
+
+        return $headers;
+    }
+
+    /**
+     * Send one usage report, with retries. A failure is logged, never thrown: usage reporting shouldn't
+     * break the application.
+     *
+     * @param array<string, string> $headers
+     *
+     * @return bool false when the API looks unavailable, so other reports would fail the same way
+     */
+    private function sendUsageReport(string $flagKey, array $headers): bool
+    {
         $attempt = 0;
 
-        while ($attempt < self::MAX_RETRIES) {
+        while (true) {
             try {
                 $this->logger->debug('Reporting flag usage', [
                     'key' => $flagKey,
                     'attempt' => $attempt + 1,
                 ]);
 
-                // Build headers with optional context
-                $headers = $this->apiHeaders();
-                if ($context !== null && $this->shouldSendContext($context) === true) {
-                    $encodedContext = json_encode($context->jsonSerialize());
-                    if ($encodedContext !== false) {
-                        $headers['X-ZEN-CONTEXT'] = $encodedContext;
-                    }
-                }
-
-                if ($defaultValue !== null) {
-                    $encodedDefaultValue = json_encode([$flagKey => $defaultValue]);
-                    if ($encodedDefaultValue !== false) {
-                        $headers['X-ZEN-DEFAULT-VALUE'] = $encodedDefaultValue;
-                    }
-                }
-
                 $this->httpClient->post('v1/flags/' . rawurlencode($flagKey) . '/usage', [
-                    'headers' => $headers,
+                    // The key is added here, so it is never held in the queue
+                    'headers' => $this->apiHeaders() + $headers,
+                    'timeout' => self::USAGE_TIMEOUT_SECONDS,
                 ]);
 
                 $this->logger->info('Successfully reported flag usage', ['key' => $flagKey]);
 
-                return;
+                return true;
             } catch (GuzzleException $e) {
                 $attempt++;
 
-                if ($attempt < self::MAX_RETRIES) {
-                    $delay = self::RETRY_DELAY_MS * (2 ** ($attempt - 1)); // Exponential backoff
-                    $this->logger->debug('Failed to report usage, retrying', [
-                        'key' => $flagKey,
-                        'attempt' => $attempt,
-                        'delay_ms' => $delay,
-                        'error' => $e->getMessage(),
-                    ]);
-
-                    usleep($delay * 1000);
-                } else {
-                    // Log but don't throw - usage reporting shouldn't break the application
+                if ($attempt >= self::MAX_RETRIES) {
                     $this->logger->warning('Failed to report flag usage after all retries', [
                         'key' => $flagKey,
                         'attempts' => self::MAX_RETRIES,
                         'error' => $e->getMessage(),
                     ]);
+
+                    // A 4xx answer is about this report alone, except 429
+                    return $e instanceof ClientException && $e->getResponse()->getStatusCode() !== 429;
                 }
+
+                $delay = self::RETRY_DELAY_MS * (2 ** ($attempt - 1)); // Exponential backoff
+                $this->logger->debug('Failed to report usage, retrying', [
+                    'key' => $flagKey,
+                    'attempt' => $attempt,
+                    'delay_ms' => $delay,
+                    'error' => $e->getMessage(),
+                ]);
+
+                usleep($delay * 1000);
             }
         }
     }
