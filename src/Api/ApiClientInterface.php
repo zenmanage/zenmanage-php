@@ -18,7 +18,8 @@ interface ApiClientInterface
     public function getRules(): RulesResponse;
 
     /**
-     * Report usage of a flag (optional analytics).
+     * Report usage of a flag (optional analytics). Must not delay the caller or throw: ApiClient
+     * queues the report and sends it later.
      *
      * @param string $flagKey The flag key
      * @param Context|null $context Optional context to send for tracking

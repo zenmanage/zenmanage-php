@@ -133,6 +133,7 @@ final class ApiClientTest extends TestCase
 
         $client = $this->makeClient($httpClient);
         $client->reportUsage('example', Context::single('user', 'abc-123'));
+        $client->flushUsageReports();
 
         $this->expectNotToPerformAssertions();
     }
@@ -151,6 +152,7 @@ final class ApiClientTest extends TestCase
 
         $client = $this->makeClient($httpClient);
         $client->reportUsage('example', new Context('anonymous'));
+        $client->flushUsageReports();
 
         $this->expectNotToPerformAssertions();
     }
@@ -167,6 +169,7 @@ final class ApiClientTest extends TestCase
         $client = $this->makeClient($httpClient);
 
         $client->reportUsage('flag-key');
+        $client->flushUsageReports();
         $this->expectNotToPerformAssertions();
     }
 
@@ -291,6 +294,7 @@ final class ApiClientTest extends TestCase
 
         $client = $this->makeClient($httpClient);
         $client->reportUsage('example', null, 'fallback-value');
+        $client->flushUsageReports();
 
         $this->expectNotToPerformAssertions();
     }
@@ -312,6 +316,7 @@ final class ApiClientTest extends TestCase
 
         $client = $this->makeClient($httpClient);
         $client->reportUsage('bool-flag', null, false);
+        $client->flushUsageReports();
 
         $this->expectNotToPerformAssertions();
     }
@@ -330,6 +335,7 @@ final class ApiClientTest extends TestCase
 
         $client = $this->makeClient($httpClient);
         $client->reportUsage('example');
+        $client->flushUsageReports();
 
         $this->expectNotToPerformAssertions();
     }
@@ -344,6 +350,7 @@ final class ApiClientTest extends TestCase
 
         $client = $this->makeClient($httpClient);
         $client->reportUsage('flag/with/slashes');
+        $client->flushUsageReports();
 
         $this->expectNotToPerformAssertions();
     }
@@ -391,6 +398,7 @@ final class ApiClientTest extends TestCase
         $client = $this->makeRecordingClient($apiEndpoint, $sent, [new Response(200)]);
 
         $client->reportUsage('flag/key');
+        $client->flushUsageReports();
 
         $this->assertSame([$prefix . '/v1/flags/flag%2Fkey/usage'], $this->urls($sent));
     }
@@ -407,6 +415,7 @@ final class ApiClientTest extends TestCase
 
         $client->getRules();
         $client->reportUsage('flag-key');
+        $client->flushUsageReports();
 
         [$metadata, $rules, $usage] = array_values($sent->getArrayCopy());
         $this->assertSame('env-token', $metadata->getHeaderLine('X-ZEN-API-KEY'));

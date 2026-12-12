@@ -7,6 +7,7 @@ namespace Zenmanage;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Zenmanage\Api\ApiClient;
+use Zenmanage\Api\PendingUsageReports;
 use Zenmanage\Cache\CacheInterface;
 use Zenmanage\Cache\FileSystemCache;
 use Zenmanage\Cache\InMemoryCache;
@@ -63,6 +64,18 @@ final class Zenmanage
     public function flags(): FlagManagerInterface
     {
         return $this->flagManager;
+    }
+
+    /**
+     * Send the queued usage reports now, from every client in this process.
+     *
+     * Reports are sent by themselves when the script ends, after the response where PHP can finish it
+     * first. A long-running process, such as a queue worker or a daemon, calls this between pieces of
+     * work. It waits for the reports to be sent, and never throws.
+     */
+    public static function flushUsageReports(): void
+    {
+        PendingUsageReports::flush();
     }
 
     /**

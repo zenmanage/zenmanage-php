@@ -593,6 +593,32 @@ Force a fresh fetch from the API:
 $zenmanage->flags()->refreshRules();
 ```
 
+## Usage Reporting
+
+Each `single()` call tells Zenmanage the flag was used, so you can see which flags are still live. Reporting never slows down or fails the call: the SDK queues the report and sends it later.
+
+**Web requests and scripts need nothing.** Queued reports are sent when the script ends. Under PHP-FPM and LiteSpeed, the SDK finishes the response and closes the session first, so your visitor doesn't wait. The PHP worker stays busy until the reports are sent. Under other servers, such as `mod_php`, the connection can stay open until then.
+
+**Long-running processes send the queue themselves.** A queue worker or daemon doesn't end, so call this between pieces of work:
+
+```php
+use Zenmanage\Zenmanage;
+
+foreach ($jobs as $job) {
+    $job->run();
+
+    Zenmanage::flushUsageReports();
+}
+```
+
+`flushUsageReports()` sends the reports queued by every client in the process, and returns once they are sent. It never throws.
+
+- Each attempt times out after 5 seconds, and a report gets 3 attempts.
+- If the API is unavailable or rejects your key, the SDK gives up on the rest of the queue instead of trying each report.
+- The queue holds 1000 reports for each client. Reports beyond that are dropped, with a warning in your log, until the queue is sent.
+
+Turn reporting off with `withUsageReporting(false)`.
+
 ## Logging & Debugging
 
 Get visibility into what the SDK is doing by providing a PSR-3 logger:
