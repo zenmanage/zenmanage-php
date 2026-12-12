@@ -614,7 +614,7 @@ foreach ($jobs as $job) {
 `flushUsageReports()` sends the reports queued by every client in the process, and returns once they are sent. It never throws.
 
 - Each attempt times out after 5 seconds, and a report gets 3 attempts.
-- If the API is unavailable, the SDK gives up on the rest of the queue instead of waiting for each report.
+- If the API is unavailable or rejects your key, the SDK gives up on the rest of the queue instead of trying each report.
 - The queue holds 1000 reports for each client. Reports beyond that are dropped, with a warning in your log, until the queue is sent.
 
 Turn reporting off with `withUsageReporting(false)`.

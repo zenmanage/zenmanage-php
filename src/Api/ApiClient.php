@@ -147,7 +147,7 @@ final class ApiClient implements ApiClientInterface
     public function reportUsage(string $flagKey, ?Context $context = null, mixed $defaultValue = null): void
     {
         if ($this->enableUsageReporting === false) {
-            $this->logger->debug('Usage reporting disabled, skipping API call', [
+            $this->logQuietly('debug', 'Usage reporting disabled, skipping API call', [
                 'key' => $flagKey,
             ]);
 
@@ -157,7 +157,7 @@ final class ApiClient implements ApiClientInterface
         if (count($this->usageQueue) >= self::MAX_QUEUED_USAGE_REPORTS) {
             if ($this->usageQueueFull === false) {
                 $this->usageQueueFull = true;
-                $this->logger->warning('Usage report queue is full, dropping new reports until it is flushed', [
+                $this->logQuietly('warning', 'Usage report queue is full, dropping new reports until it is flushed', [
                     'limit' => self::MAX_QUEUED_USAGE_REPORTS,
                 ]);
             }
@@ -189,7 +189,7 @@ final class ApiClient implements ApiClientInterface
                 }
             } catch (\Throwable $e) {
                 // Not an HTTP failure, such as a logger or a custom client throwing
-                $this->logger->warning('Failed to report flag usage', [
+                $this->logQuietly('warning', 'Failed to report flag usage', [
                     'key' => $report['key'],
                     'error' => $e->getMessage(),
                 ]);
@@ -201,7 +201,7 @@ final class ApiClient implements ApiClientInterface
             $dropped = count($reports) - $index - 1;
 
             if ($dropped > 0) {
-                $this->logger->warning('Usage reporting is unavailable, dropping the other queued reports', [
+                $this->logQuietly('warning', 'Usage reporting is failing, dropping the other queued reports', [
                     'dropped' => $dropped,
                 ]);
             }
@@ -240,7 +240,7 @@ final class ApiClient implements ApiClientInterface
      *
      * @param array<string, string> $headers
      *
-     * @return bool false when the API looks unavailable, so other reports would fail the same way
+     * @return bool false when other reports would fail the same way: no usable answer, or the key was rejected
      */
     private function sendUsageReport(string $flagKey, array $headers): bool
     {
@@ -248,7 +248,7 @@ final class ApiClient implements ApiClientInterface
 
         while (true) {
             try {
-                $this->logger->debug('Reporting flag usage', [
+                $this->logQuietly('debug', 'Reporting flag usage', [
                     'key' => $flagKey,
                     'attempt' => $attempt + 1,
                 ]);
@@ -257,27 +257,30 @@ final class ApiClient implements ApiClientInterface
                     // The key is added here, so it is never held in the queue
                     'headers' => $this->apiHeaders() + $headers,
                     'timeout' => self::USAGE_TIMEOUT_SECONDS,
+                    // A client passed in with this off would count an error answer as sent
+                    'http_errors' => true,
                 ]);
 
-                $this->logger->info('Successfully reported flag usage', ['key' => $flagKey]);
+                $this->logQuietly('info', 'Successfully reported flag usage', ['key' => $flagKey]);
 
                 return true;
             } catch (GuzzleException $e) {
                 $attempt++;
 
                 if ($attempt >= self::MAX_RETRIES) {
-                    $this->logger->warning('Failed to report flag usage after all retries', [
+                    $this->logQuietly('warning', 'Failed to report flag usage after all retries', [
                         'key' => $flagKey,
                         'attempts' => self::MAX_RETRIES,
                         'error' => $e->getMessage(),
                     ]);
 
-                    // A 4xx answer is about this report alone, except 429
-                    return $e instanceof ClientException && $e->getResponse()->getStatusCode() !== 429;
+                    // A 4xx answer is about this report alone, unless it rejects the key or asks to slow down
+                    return $e instanceof ClientException
+                        && in_array($e->getResponse()->getStatusCode(), [401, 403, 429], true) === false;
                 }
 
                 $delay = self::RETRY_DELAY_MS * (2 ** ($attempt - 1)); // Exponential backoff
-                $this->logger->debug('Failed to report usage, retrying', [
+                $this->logQuietly('debug', 'Failed to report usage, retrying', [
                     'key' => $flagKey,
                     'attempt' => $attempt,
                     'delay_ms' => $delay,
@@ -286,6 +289,20 @@ final class ApiClient implements ApiClientInterface
 
                 usleep($delay * 1000);
             }
+        }
+    }
+
+    /**
+     * Log on the usage reporting path, where a logger that throws must not stop the queue or the application.
+     *
+     * @param array<string, mixed> $context
+     */
+    private function logQuietly(string $level, string $message, array $context): void
+    {
+        try {
+            $this->logger->log($level, $message, $context);
+        } catch (\Throwable) {
+            // Nowhere left to report it
         }
     }
 

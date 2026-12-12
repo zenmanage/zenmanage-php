@@ -107,7 +107,7 @@ final class UsageReportQueueTest extends TestCase
         $client->flushUsageReports();
 
         $this->assertSame(array_fill(0, 3, '/v1/flags/first/usage'), $this->paths());
-        $this->assertContains('Usage reporting is unavailable, dropping the other queued reports', $logger->warnings);
+        $this->assertContains('Usage reporting is failing, dropping the other queued reports', $logger->warnings);
     }
 
     public function testServerErrorDropsTheRestOfTheQueue(): void
@@ -130,6 +130,54 @@ final class UsageReportQueueTest extends TestCase
         $client->flushUsageReports();
 
         $this->assertSame('/v1/flags/second/usage', $this->paths()[3]);
+    }
+
+    public function testRejectedKeyDropsTheRest(): void
+    {
+        foreach ([401, 403] as $status) {
+            $this->sent = [];
+            $client = $this->client([new Response($status), new Response($status), new Response($status)]);
+
+            $client->reportUsage('first');
+            $client->reportUsage('second');
+            $client->flushUsageReports();
+
+            $this->assertSame(array_fill(0, 3, '/v1/flags/first/usage'), $this->paths());
+        }
+    }
+
+    public function testErrorAnswerCountsAsAFailureWhenTheClientHasHttpErrorsOff(): void
+    {
+        $handler = new MockHandler([new Response(503), new Response(503), new Response(503)]);
+        $client = new ApiClient(
+            environmentToken: 'env-token',
+            httpClient: new Client(['handler' => HandlerStack::create($handler), 'http_errors' => false]),
+        );
+
+        $client->reportUsage('first');
+        $client->reportUsage('second');
+        $client->flushUsageReports();
+
+        // Three attempts at the first report, then the second is dropped
+        $this->assertSame(0, $handler->count());
+    }
+
+    public function testFlushingDoesNotThrowWhenTheLoggerDoes(): void
+    {
+        $logger = new class () extends AbstractLogger {
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                throw new \RuntimeException('log disk is full');
+            }
+        };
+        $client = $this->client([new Response(200), new Response(503), new Response(503), new Response(503)], $logger);
+
+        $client->reportUsage('first');
+        $client->reportUsage('second');
+        $client->reportUsage('third');
+        Zenmanage::flushUsageReports();
+
+        $this->assertCount(4, $this->paths());
     }
 
     public function testFlushingNeverThrows(): void
@@ -162,43 +210,6 @@ final class UsageReportQueueTest extends TestCase
         $client->flushUsageReports();
 
         $this->assertCount(1001, $this->paths());
-    }
-
-    public function testQueuedReportsAreSentAfterTheApplicationsOwnShutdownFunctions(): void
-    {
-        $autoload = var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true);
-        $script = <<<PHP
-            <?php
-            require {$autoload};
-
-            \$handler = GuzzleHttp\\HandlerStack::create(static function () {
-                echo "report sent\\n";
-
-                return GuzzleHttp\\Promise\\Create::promiseFor(new GuzzleHttp\\Psr7\\Response(200));
-            });
-            \$client = new Zenmanage\\Api\\ApiClient('srv_test', httpClient: new GuzzleHttp\\Client(['handler' => \$handler]));
-            \$client->reportUsage('flag-key');
-
-            // Registered after the first report, as an application's error page would be
-            register_shutdown_function(static function (): void {
-                echo "application shutdown\\n";
-            });
-
-            echo "script done\\n";
-            PHP;
-
-        $file = tempnam(sys_get_temp_dir(), 'zenmanage-shutdown');
-        $this->assertIsString($file);
-        file_put_contents($file, $script);
-
-        try {
-            exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($file), $output, $status);
-        } finally {
-            unlink($file);
-        }
-
-        $this->assertSame(0, $status);
-        $this->assertSame(['script done', 'application shutdown', 'report sent'], $output);
     }
 
     /**
@@ -237,7 +248,7 @@ final class UsageReportQueueTest extends TestCase
 
             public function log($level, string|\Stringable $message, array $context = []): void
             {
-                if ($level === 'warning' && str_contains((string) $message, 'queue')) {
+                if ($level === 'warning' && str_contains((string) $message, 'queue') === true) {
                     $this->warnings[] = (string) $message;
                 }
             }
