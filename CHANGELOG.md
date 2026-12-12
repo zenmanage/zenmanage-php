@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.4.0] - 2026-12-12
+
 ### Added
 - `Zenmanage::flushUsageReports()` sends the queued usage reports now. Queue workers and other long-running processes should call it between pieces of work. ([ZEN-2546](https://linear.app/zenmanage/issue/ZEN-2546))
 
