@@ -24,6 +24,8 @@ final class ApiClient implements ApiClientInterface
     private const RULES_PATH = 'v1/flag-json';
     private const MAX_RETRIES = 3;
     private const RETRY_DELAY_MS = 100;
+    /** A bad key, a suspended account or a missing route answers the same however often it is asked */
+    private const FINAL_RULES_STATUSES = [401, 403, 404];
     private const USAGE_TIMEOUT_SECONDS = 5.0;
     private const MAX_QUEUED_USAGE_REPORTS = 1000;
     private const DEFAULT_SDK_VERSION = '5.4.0';
@@ -134,11 +136,17 @@ final class ApiClient implements ApiClientInterface
                 throw $e;
             } catch (GuzzleException $e) {
                 $lastException = $e;
+
+                if ($e instanceof ClientException
+                    && in_array($e->getResponse()->getStatusCode(), self::FINAL_RULES_STATUSES, true) === true) {
+                    $this->throwFetchRulesException($e, $attempt + 1);
+                }
+
                 $this->handleRetryDelay($attempt, $e);
             }
         }
 
-        return $this->throwFetchRulesException($lastException);
+        return $this->throwFetchRulesException($lastException, self::MAX_RETRIES);
     }
 
     /**
@@ -401,15 +409,15 @@ final class ApiClient implements ApiClientInterface
     /**
      * @throws FetchRulesException
      */
-    private function throwFetchRulesException(?GuzzleException $lastException): never
+    private function throwFetchRulesException(?GuzzleException $lastException, int $attempts): never
     {
-        $this->logger->error('Failed to fetch rules after all retries', [
-            'attempts' => self::MAX_RETRIES,
+        $this->logger->error('Failed to fetch rules', [
+            'attempts' => $attempts,
             'error' => $lastException?->getMessage(),
         ]);
 
         throw new FetchRulesException(
-            'Failed to fetch rules from API after ' . self::MAX_RETRIES . ' attempts',
+            'Failed to fetch rules from API after ' . $attempts . ($attempts === 1 ? ' attempt' : ' attempts'),
             0,
             $lastException,
         );

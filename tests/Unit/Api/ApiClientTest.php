@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Zenmanage\Tests\Unit\Api;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -112,6 +113,77 @@ final class ApiClientTest extends TestCase
 
         $this->expectException(FetchRulesException::class);
         $client->getRules();
+    }
+
+    /**
+     * @return array<string, array{int, int}>
+     */
+    public static function rulesStatuses(): array
+    {
+        return [
+            'status 401' => [401, 1],
+            'status 403' => [403, 1],
+            'status 404' => [404, 1],
+            'status 408' => [408, 3],
+            'status 429' => [429, 3],
+            'status 500' => [500, 3],
+            'status 503' => [503, 3],
+        ];
+    }
+
+    #[DataProvider('rulesStatuses')]
+    public function testMetadataRequestsMadeForAnErrorStatus(int $status, int $requests): void
+    {
+        /** @var \ArrayObject<int, RequestInterface> $sent */
+        $sent = new \ArrayObject();
+        $client = $this->makeRecordingClient('https://api.example.com', $sent, array_fill(0, 3, new Response($status)));
+
+        $this->assertRulesFetchFails($client, $status, $requests);
+        $this->assertCount($requests, $sent);
+    }
+
+    #[DataProvider('rulesStatuses')]
+    public function testRulesFileRequestsMadeForAnErrorStatus(int $status, int $attempts): void
+    {
+        /** @var \ArrayObject<int, RequestInterface> $sent */
+        $sent = new \ArrayObject();
+        $responses = [];
+        for ($i = 0; $i < 3; $i++) {
+            $responses[] = $this->metadataResponse();
+            $responses[] = new Response($status);
+        }
+        $client = $this->makeRecordingClient('https://api.example.com', $sent, $responses);
+
+        $this->assertRulesFetchFails($client, $status, $attempts);
+        // Each attempt asks the API where the file is, then downloads it
+        $this->assertCount($attempts * 2, $sent);
+    }
+
+    public function testStopsRetryingWhenALaterAttemptIsRejected(): void
+    {
+        /** @var \ArrayObject<int, RequestInterface> $sent */
+        $sent = new \ArrayObject();
+        $client = $this->makeRecordingClient(
+            'https://api.example.com',
+            $sent,
+            [new Response(500), new Response(401), new Response(200)],
+        );
+
+        $this->assertRulesFetchFails($client, 401, 2);
+        $this->assertCount(2, $sent);
+    }
+
+    private function assertRulesFetchFails(ApiClient $client, int $status, int $attempts): void
+    {
+        try {
+            $client->getRules();
+            $this->fail('Expected the rules request to fail');
+        } catch (FetchRulesException $e) {
+            $this->assertStringContainsString('after ' . $attempts . ' attempt', $e->getMessage());
+            $previous = $e->getPrevious();
+            $this->assertInstanceOf(BadResponseException::class, $previous);
+            $this->assertSame($status, $previous->getResponse()->getStatusCode());
+        }
     }
 
     public function testReportUsageSendsContextHeader(): void

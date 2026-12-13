@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A request for rules that answers 401, 403 or 404 is no longer retried. It was made 3 times before the SDK gave up, on every flag read while the problem lasted. 429, 5xx and network errors still get 3 attempts. ([ZEN-2545](https://linear.app/zenmanage/issue/ZEN-2545))
+
 ## [5.4.0] - 2026-12-12
 
 ### Added

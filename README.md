@@ -696,7 +696,7 @@ return $this->showStandardDashboard();
 
 ### Retry Logic
 
-The SDK automatically retries failed API calls (3 attempts with exponential backoff). You don't need to handle this.
+The SDK automatically retries failed API calls (3 attempts with exponential backoff). You don't need to handle this. A request for rules that answers 401, 403 or 404 is not retried, because asking again can't fix a bad key, a suspended account or a wrong endpoint.
 
 ## Testing Your Feature Flags
 
