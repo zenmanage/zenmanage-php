@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Zenmanage\Tests\Unit\Flags;
 
-use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Zenmanage\Flags\RolloutBucket;
@@ -212,18 +211,20 @@ final class RolloutBucketTest extends TestCase
         $this->assertFalse(RolloutBucket::isInBucket('any-salt', null, 100));
     }
 
-    public function testNegativePercentageThrowsException(): void
+    public function testPercentageBelowZeroIncludesNobody(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Percentage must be between 0 and 100');
-        RolloutBucket::isInBucket('salt', 'id', -1);
+        for ($i = 0; $i < 200; $i++) {
+            $this->assertFalse(RolloutBucket::isInBucket('salt', "user-{$i}", -50));
+        }
     }
 
-    public function testPercentageAbove100ThrowsException(): void
+    public function testPercentageAbove100IncludesEveryoneWithAnIdentifier(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Percentage must be between 0 and 100');
-        RolloutBucket::isInBucket('salt', 'id', 101);
+        for ($i = 0; $i < 200; $i++) {
+            $this->assertTrue(RolloutBucket::isInBucket('salt', "user-{$i}", 150));
+        }
+
+        $this->assertFalse(RolloutBucket::isInBucket('salt', null, 150));
     }
 
     public function testPercentageZeroDoesNotThrow(): void

@@ -184,7 +184,8 @@ final class Flag implements JsonSerializable
         }
 
         $version = isset($data['version']) && is_string($data['version']) ? $data['version'] : '';
-        $type = isset($data['type']) && is_string($data['type']) ? $data['type'] : 'boolean';
+        // A flag with no type is left empty, not guessed, so FlagManager skips it.
+        $type = isset($data['type']) && is_string($data['type']) ? $data['type'] : '';
         $key = isset($data['key']) && is_string($data['key']) ? $data['key'] : '';
         $name = isset($data['name']) && is_string($data['name']) ? $data['name'] : '';
 

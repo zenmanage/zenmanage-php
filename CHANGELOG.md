@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A targeting rule with a comparer this release doesn't know no longer makes `single()` and `all()` throw. The rule never matches, negated or not, and later rules still apply. ([ZEN-2588](https://linear.app/zenmanage/issue/ZEN-2588))
+- A flag with no `type`, or with no value to serve (no `target`, or a `target` of `[]`), is now treated as missing: `single()` serves your default and `all()` leaves it out. Before, it was served as an empty string, or taken to be a boolean. A running rollout on such a flag still serves the contexts in it. ([ZEN-2589](https://linear.app/zenmanage/issue/ZEN-2589))
+- A rollout percentage outside 0 to 100 no longer makes `single()` and `all()` throw. Below 0 includes nobody, and above 100 includes everyone with an identifier. ([ZEN-2590](https://linear.app/zenmanage/issue/ZEN-2590))
+
 ## [5.4.1] - 2026-12-13
 
 ### Fixed

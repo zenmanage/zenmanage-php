@@ -53,7 +53,11 @@ final class FlagManager implements FlagManagerInterface
         $evaluatedByKey = [];
 
         foreach ($this->loadFlagsOrFallBackToDefaults() as $key => $flag) {
-            $evaluatedByKey[$key] = $this->evaluateFlag($flag);
+            $evaluated = $this->evaluateFlag($flag);
+
+            if ($evaluated !== null) {
+                $evaluatedByKey[$key] = $evaluated;
+            }
         }
 
         foreach ($this->defaults->all() as $key => $value) {
@@ -69,16 +73,18 @@ final class FlagManager implements FlagManagerInterface
     {
         $flags = $this->loadFlagsOrFallBackToDefaults();
 
-        if (array_key_exists($key, $flags) === true) {
+        $evaluated = array_key_exists($key, $flags) === true ? $this->evaluateFlag($flags[$key]) : null;
+
+        if ($evaluated !== null) {
             // Report usage for this flag, including the effective default (inline
             // parameter, falling back to a DefaultsCollection entry) so it's recorded
             // even when the flag was found and evaluated normally
             $this->reportUsage($key, $this->getUsageContext(), $this->resolveEffectiveDefault($key, $default));
 
-            return $this->evaluateFlag($flags[$key]);
+            return $evaluated;
         }
 
-        // Flag not found (including when rule-loading failed outright): fall back
+        // Flag not found, or it has no value for this context (including when rule-loading failed outright): fall back
         // to the effective default (inline parameter, prioritized over a
         // DefaultsCollection entry), if one exists
         $effectiveDefault = $this->resolveEffectiveDefault($key, $default);
@@ -195,7 +201,7 @@ final class FlagManager implements FlagManagerInterface
     }
 
     /**
-     * Drop flags whose `type` this SDK release doesn't recognize, and index the
+     * Drop flags this SDK release can't use (an unrecognized or missing `type`, or no value to serve), and index the
      * survivors by key so single() can look a flag up directly instead of
      * scanning. These are treated as though they weren't returned by the API at
      * all, so both all() and single() fall through to their existing
@@ -209,21 +215,33 @@ final class FlagManager implements FlagManagerInterface
      *
      * @return array<string, Flag>
      */
-    private function filterKnownTypes(array $flags): array
+    private function filterUsableFlags(array $flags): array
     {
         $known = [];
 
         foreach ($flags as $flag) {
-            if (in_array($flag->getType(), self::KNOWN_FLAG_TYPES, true) === true) {
-                $known[$flag->getKey()] = $flag;
+            if (in_array($flag->getType(), self::KNOWN_FLAG_TYPES, true) === false) {
+                $this->logger->warning('Skipping flag with unrecognized type; falling back to default', [
+                    'key' => $flag->getKey(),
+                    'type' => $flag->getType(),
+                ]);
 
                 continue;
             }
 
-            $this->logger->warning('Skipping flag with unrecognized type; falling back to default', [
-                'key' => $flag->getKey(),
-                'type' => $flag->getType(),
-            ]);
+            // A flag with no published value can still carry a rollout that has one.
+            if (
+                $flag->getTarget()->getValue()->getValue() === null
+                && $flag->getRollout()?->getTarget()->getValue()->getValue() === null
+            ) {
+                $this->logger->warning('Skipping flag with no value; falling back to default', [
+                    'key' => $flag->getKey(),
+                ]);
+
+                continue;
+            }
+
+            $known[$flag->getKey()] = $flag;
         }
 
         return $known;
@@ -248,7 +266,7 @@ final class FlagManager implements FlagManagerInterface
                 $data = json_decode($cached, true);
 
                 if (is_array($data) === true) {
-                    $this->flags = $this->filterKnownTypes($this->parseFlags($data));
+                    $this->flags = $this->filterUsableFlags($this->parseFlags($data));
 
                     return;
                 }
@@ -271,7 +289,7 @@ final class FlagManager implements FlagManagerInterface
         $this->logger->info('Fetching rules from API');
 
         $response = $this->apiClient->getRules();
-        $this->flags = $this->filterKnownTypes($response->getFlags());
+        $this->flags = $this->filterUsableFlags($response->getFlags());
 
         // Cache the rules
         $data = [
@@ -367,8 +385,10 @@ final class FlagManager implements FlagManagerInterface
      *
      * When a rollout is active, the SDK determines which target/rules pair to use
      * by bucketing the context identifier against the rollout percentage.
+     *
+     * Returns null when the selected target has no value, so the flag is treated as missing for this context.
      */
-    private function evaluateFlag(Flag $flag): Flag
+    private function evaluateFlag(Flag $flag): ?Flag
     {
         $rollout = $flag->getRollout();
         $target = $flag->getTarget();
@@ -389,6 +409,10 @@ final class FlagManager implements FlagManagerInterface
                 $rules = $rollout->getRules();
             }
             // Otherwise keep the fallback target & rules
+        }
+
+        if ($target->getValue()->getValue() === null) {
+            return null;
         }
 
         // Build a temporary Flag object with the selected target/rules for rule evaluation
