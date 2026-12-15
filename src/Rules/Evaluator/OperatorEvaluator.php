@@ -64,6 +64,16 @@ final class OperatorEvaluator
         return $negate ? $result === false : $result;
     }
 
+    /**
+     * Whether this release can apply a comparer, negated or not.
+     */
+    public function supports(string $operator): bool
+    {
+        [$base] = $this->normalizeOperator($operator);
+
+        return $this->findOperator($base) !== null;
+    }
+
     private function findOperator(string $operator): ?OperatorInterface
     {
         foreach ($this->operators as $impl) {

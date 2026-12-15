@@ -36,6 +36,12 @@ final class ConditionEvaluator
     {
         $selector = $condition->getSelector();
 
+        // A comparer added after this release never matches. Checked before any evaluator negates a result, because
+        // the opposite of a comparer that can't be applied would match everyone.
+        if ($this->operatorEvaluator->supports($condition->getComparer()) === false) {
+            return false;
+        }
+
         foreach ($this->evaluators as $evaluator) {
             if ($evaluator->supports($selector)) {
                 return $evaluator->evaluate($condition, $context);
