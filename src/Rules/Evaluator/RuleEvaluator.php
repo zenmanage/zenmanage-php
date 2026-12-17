@@ -31,6 +31,12 @@ final class RuleEvaluator
 
         // Evaluate each rule in order
         foreach ($rules as $rule) {
+            // A rule with nothing in its value has nothing to serve, so it never wins. A value this SDK can't read is
+            // something, and is left to the flag manager, so it doesn't fall through to the next rule.
+            if ($rule->getValue()->hasContent() === false) {
+                continue;
+            }
+
             if ($this->evaluateRule($rule, $context)) {
                 // Return the rule's value
                 return $rule->getValue()->getValue();
