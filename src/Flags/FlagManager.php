@@ -231,8 +231,8 @@ final class FlagManager implements FlagManagerInterface
 
             // A flag with no published value can still carry a rollout that has one.
             if (
-                $flag->getTarget()->getValue()->getValue() === null
-                && $flag->getRollout()?->getTarget()->getValue()->getValue() === null
+                $flag->getTarget()->getValue()->hasContent() === false
+                && ($flag->getRollout()?->getTarget()->getValue()->hasContent() ?? false) === false
             ) {
                 $this->logger->warning('Skipping flag with no value; falling back to default', [
                     'key' => $flag->getKey(),
@@ -386,7 +386,8 @@ final class FlagManager implements FlagManagerInterface
      * When a rollout is active, the SDK determines which target/rules pair to use
      * by bucketing the context identifier against the rollout percentage.
      *
-     * Returns null when the selected target has no value, so the flag is treated as missing for this context.
+     * Returns null when the selected target has no value, or the value the rollout and rules chose is one this release
+     * can't read for the flag's type, so the flag is treated as missing for this context.
      */
     private function evaluateFlag(Flag $flag): ?Flag
     {
@@ -411,7 +412,7 @@ final class FlagManager implements FlagManagerInterface
             // Otherwise keep the fallback target & rules
         }
 
-        if ($target->getValue()->getValue() === null) {
+        if ($target->getValue()->hasContent() === false) {
             return null;
         }
 
@@ -426,6 +427,16 @@ final class FlagManager implements FlagManagerInterface
         );
 
         $evaluatedValue = $this->ruleEngine->evaluate($evaluationFlag, $this->context);
+
+        // The value is checked after the rollout and the rules have chosen it, so a context that is served a value this
+        // release can't read gets the flag as missing, while every other context is served as before.
+        if ((new \Zenmanage\Rules\RuleValue($target->getValue()->getVersion(), $evaluatedValue))->isReadableAs($flag->getType()) === false) {
+            $this->logger->debug("Flag has a value this SDK release can't read for this context; treating it as missing", [
+                'key' => $flag->getKey(),
+            ]);
+
+            return null;
+        }
 
         // Create a new flag with the evaluated value
         $newTarget = new Target(

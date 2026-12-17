@@ -28,6 +28,36 @@ final class RuleValue implements JsonSerializable
     }
 
     /**
+     * Whether there is anything in the value at all, readable or not. A rule or target with no value, or an empty
+     * wrapper, has nothing to serve; one that holds a value this SDK can't read has content but isn't readable.
+     */
+    public function hasContent(): bool
+    {
+        return $this->value !== null && $this->value !== [];
+    }
+
+    /**
+     * Whether the value is a wrapper holding a value of the flag's type. The API keys a value by that type, so a
+     * value under any other key, such as {"duration": "PT5S"}, or of another shape can't be served.
+     */
+    public function isReadableAs(string $type): bool
+    {
+        if (is_array($this->value) === false || array_key_exists($type, $this->value) === false) {
+            return false;
+        }
+
+        $inner = $this->value[$type];
+
+        return match ($type) {
+            'boolean' => is_bool($inner),
+            'string' => is_string($inner),
+            'number' => is_int($inner) || is_float($inner),
+            'json' => is_array($inner),
+            default => false,
+        };
+    }
+
+    /**
      * @param array<string, mixed> $data
      */
     public static function fromArray(array $data): self
