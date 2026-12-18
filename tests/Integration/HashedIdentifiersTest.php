@@ -13,6 +13,7 @@ use Zenmanage\Api\Response\RulesResponse;
 use Zenmanage\Cache\InMemoryCache;
 use Zenmanage\Flags\Context\Attribute;
 use Zenmanage\Flags\Context\Context;
+use Zenmanage\Flags\DefaultsCollection;
 use Zenmanage\Flags\FlagManager;
 use Zenmanage\Flags\RolloutBucket;
 use Zenmanage\Rules\RuleEngine;
@@ -332,6 +333,20 @@ final class HashedIdentifiersTest extends TestCase
             // Attribute rules, rollouts and the flag's own value still work.
             $this->assertSame('attribute', $manager->withContext($context)->single('attribute')->asString());
             $this->assertSame('rollout-target', $manager->withContext($context)->single('rollout')->asString());
+        }
+
+        $this->assertCount(1, $logger->warnings);
+    }
+
+    public function testTheWarningIsLoggedOnceAcrossClonedManagers(): void
+    {
+        $logger = $this->recordingLogger();
+        $listed = [['identifier' => self::USER_123, 'type' => 'user']];
+        $manager = $this->manager('cache', [$this->flagWith('context', 'equal', $listed)], ['algorithm' => 'sha512', 'salt' => self::SALT], $logger);
+
+        foreach (['user-1', 'user-2', 'user-3'] as $identifier) {
+            $manager->withContext(Context::single('user', $identifier))->single('mode');
+            $manager->withContext(Context::single('user', $identifier))->withDefaults(new DefaultsCollection())->all();
         }
 
         $this->assertCount(1, $logger->warnings);
