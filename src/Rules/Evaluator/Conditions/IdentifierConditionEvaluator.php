@@ -8,6 +8,7 @@ use Zenmanage\Flags\Context\Context;
 use Zenmanage\Rules\Condition;
 use Zenmanage\Rules\ConditionValue;
 use Zenmanage\Rules\Evaluator\OperatorEvaluator;
+use Zenmanage\Rules\IdentifierHash;
 
 /**
  * Shared evaluation for the selectors that compare the context identifier against a list of identifiers: `context`
@@ -19,11 +20,23 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
     {
     }
 
-    public function evaluate(Condition $condition, Context $context): bool
+    public function evaluate(Condition $condition, Context $context, ?IdentifierHash $identifierHash = null): bool
     {
+        // Decided on the identifier as the caller gave it, before any hashing: a missing or empty one is never hashed.
         $identifier = $context->getIdentifier();
         if ($identifier === null || $identifier === '') {
             return false;
+        }
+
+        // The file says the identifiers it lists are digests. A marker this release can't use leaves nothing to compare,
+        // and guessing at raw comparison would serve the wrong values, so no context or segment rule matches, whatever
+        // its comparer.
+        if ($identifierHash !== null) {
+            if ($identifierHash->isUsable() === false) {
+                return false;
+            }
+
+            $identifier = $identifierHash->digest($identifier);
         }
 
         // An entry without an identifier isn't a target.
@@ -55,6 +68,12 @@ abstract class IdentifierConditionEvaluator implements ConditionEvaluatorInterfa
         // the exact opposite, including when no target applies to the context's type.
         if ($comparer === 'equal' || $comparer === 'in') {
             return in_array($identifier, $candidates, true) !== $negate;
+        }
+
+        // A list of digests can only be asked whether it holds the digest: any other comparer would compare text that
+        // means nothing, so it never matches, negated or not.
+        if ($identifierHash !== null) {
+            return false;
         }
 
         // Every other comparer needs a target that applies, negated or not.

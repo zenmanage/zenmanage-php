@@ -6,6 +6,7 @@ namespace Zenmanage\Rules\Evaluator;
 
 use Zenmanage\Flags\Context\Context;
 use Zenmanage\Flags\Flag;
+use Zenmanage\Rules\IdentifierHash;
 use Zenmanage\Rules\Rule;
 
 /**
@@ -37,7 +38,7 @@ final class RuleEvaluator
                 continue;
             }
 
-            if ($this->evaluateRule($rule, $context)) {
+            if ($this->evaluateRule($rule, $context, $flag->getIdentifierHash())) {
                 // Return the rule's value
                 return $rule->getValue()->getValue();
             }
@@ -50,10 +51,10 @@ final class RuleEvaluator
     /**
      * Evaluate a single rule against the context.
      */
-    private function evaluateRule(Rule $rule, Context $context): bool
+    private function evaluateRule(Rule $rule, Context $context, ?IdentifierHash $identifierHash): bool
     {
         $criteria = $rule->getCriteria();
 
-        return $this->conditionEvaluator->evaluate($criteria, $context);
+        return $this->conditionEvaluator->evaluate($criteria, $context, $identifierHash);
     }
 }

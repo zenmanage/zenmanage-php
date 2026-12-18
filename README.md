@@ -442,6 +442,17 @@ $result = $zenmanage->flags()
 - `regex` - Value matches regex pattern
 - `greater_than`, `less_than`, `in`, etc. (see OperatorEvaluator for full list)
 
+### Hashed Identifiers
+
+Zenmanage can write the identifiers that segment and context rules list (emails, user IDs) as digests in the rules file, so the list of targeted users can't be read from it. The file then carries an `identifier_hash` marker with the algorithm (`sha256`) and a salt. The SDK sees it and hashes the identifier of the context you evaluate with, the same way, before comparing: SHA-256 of the salt, a colon and the identifier, as lowercase hex, with the identifier exactly as you gave it (no trimming and no case folding). You don't configure anything, and rules files without the marker work as before.
+
+- Percentage rollouts still bucket on the raw identifier of your context.
+- A context with no identifier, or an empty one, matches no segment or context rule, `notequal` and `notin` included. Attribute rules still apply to it.
+- A marker this release can't use (an algorithm it doesn't know, or no salt) makes every segment and context rule not match, `notequal` and `notin` included, and logs one warning. Attribute rules, rollouts and the flags' own values still work.
+- Rules are cached under the key `zenmanage_rules_v2`, together with the marker. Releases before 5.5.0 used `zenmanage_rules`, so the first load after upgrading fetches the rules once, and an app that goes back to an older release never reads hashed rules. A custom cache that expects the old key needs the new one.
+
+The salt is public, and SHA-256 is fast, so the digests hide identifiers without protecting them from an offline dictionary attack: a predictable value such as an email address or a sequential ID can be guessed from a list and confirmed against the digests. Hashing stops anyone reading the list of targeted identifiers straight out of the rules file, not someone who already has, or can guess, the identifier. Random IDs (UUIDs, ULIDs) are not practical to guess.
+
 ## Safe Defaults - Never Break Your App
 
 Always provide defaults for critical features. The SDK will use them if:
