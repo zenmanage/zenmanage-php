@@ -9,6 +9,7 @@ use Zenmanage\Flags\Context\Context;
 use Zenmanage\Rules\Condition;
 use Zenmanage\Rules\ConditionValue;
 use Zenmanage\Rules\Evaluator\OperatorEvaluator;
+use Zenmanage\Rules\IdentifierHash;
 
 final class AttributeConditionEvaluator implements ConditionEvaluatorInterface
 {
@@ -26,7 +27,7 @@ final class AttributeConditionEvaluator implements ConditionEvaluatorInterface
         return $selector === 'attribute';
     }
 
-    public function evaluate(Condition $condition, Context $context): bool
+    public function evaluate(Condition $condition, Context $context, ?IdentifierHash $identifierHash = null): bool
     {
         $comparer = $condition->getComparer();
         $selectorSubtype = $condition->getSelectorSubtype();

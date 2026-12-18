@@ -54,4 +54,42 @@ final class RulesResponseTest extends TestCase
 
         RulesResponse::fromArray(['version' => '1.0.0']);
     }
+
+    public function testAFileWithoutTheMarkerHasNoIdentifierHash(): void
+    {
+        $this->assertNull(RulesResponse::fromArray($this->loadFixture())->getIdentifierHash());
+    }
+
+    public function testReadsTheIdentifierHashMarkerWithTheFlags(): void
+    {
+        $data = $this->loadFixture();
+        $data['identifier_hash'] = ['algorithm' => 'sha256', 'salt' => '0123456789abcdef0123456789abcdef'];
+
+        $hash = RulesResponse::fromArray($data)->getIdentifierHash();
+
+        $this->assertNotNull($hash);
+        $this->assertSame('sha256', $hash->getAlgorithm());
+        $this->assertSame('0123456789abcdef0123456789abcdef', $hash->getSalt());
+        $this->assertTrue($hash->isUsable());
+    }
+
+    public function testAMarkerThatIsNotAnObjectDoesNotFailTheFile(): void
+    {
+        $data = $this->loadFixture();
+        $data['identifier_hash'] = 'sha256';
+
+        $response = RulesResponse::fromArray($data);
+
+        $this->assertNotNull($response->getFlagByKey('test-feature'));
+        $this->assertNotNull($response->getIdentifierHash());
+        $this->assertFalse($response->getIdentifierHash()->isUsable());
+    }
+
+    public function testANullMarkerMeansNoMarker(): void
+    {
+        $data = $this->loadFixture();
+        $data['identifier_hash'] = null;
+
+        $this->assertNull(RulesResponse::fromArray($data)->getIdentifierHash());
+    }
 }

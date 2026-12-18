@@ -193,7 +193,7 @@ final class TolerantRulesFileTest extends TestCase
         $report->andReturnNull();
 
         if ($source === 'cache') {
-            $cache->set('zenmanage_rules', json_encode($file, JSON_THROW_ON_ERROR), 3600);
+            $cache->set('zenmanage_rules_v2', json_encode($file, JSON_THROW_ON_ERROR), 3600);
             $apiClient->shouldNotReceive('getRules');
         } else {
             /** @var \Mockery\Expectation $rules */

@@ -6,6 +6,7 @@ namespace Zenmanage\Api\Response;
 
 use Zenmanage\Exception\InvalidRulesException;
 use Zenmanage\Flags\Flag;
+use Zenmanage\Rules\IdentifierHash;
 
 /**
  * Represents the response from the rules API endpoint.
@@ -18,6 +19,7 @@ final class RulesResponse
     public function __construct(
         private readonly string $version,
         private readonly array $flags,
+        private readonly ?IdentifierHash $identifierHash = null,
     ) {
     }
 
@@ -32,6 +34,15 @@ final class RulesResponse
     public function getFlags(): array
     {
         return $this->flags;
+    }
+
+    /**
+     * The marker of a file that lists the identifiers of its context and segment rules as digests, or null when it
+     * doesn't. It is read together with the flags: its salt is what made those digests.
+     */
+    public function getIdentifierHash(): ?IdentifierHash
+    {
+        return $this->identifierHash;
     }
 
     /**
@@ -87,6 +98,7 @@ final class RulesResponse
         return new self(
             version: $version,
             flags: $flags,
+            identifierHash: IdentifierHash::fromMarker($data['identifier_hash'] ?? null),
         );
     }
 }

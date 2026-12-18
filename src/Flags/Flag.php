@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Zenmanage\Flags;
 
 use JsonSerializable;
+use Zenmanage\Rules\IdentifierHash;
 use Zenmanage\Rules\Rule;
 
 /**
@@ -23,6 +24,7 @@ final class Flag implements JsonSerializable
         private readonly Target $target,
         private readonly array $rules,
         private readonly ?Rollout $rollout = null,
+        private readonly ?IdentifierHash $identifierHash = null,
     ) {
     }
 
@@ -62,6 +64,16 @@ final class Flag implements JsonSerializable
     public function getRollout(): ?Rollout
     {
         return $this->rollout;
+    }
+
+    /**
+     * The marker of the rules file this flag is evaluated from, when that file lists the identifiers of its context and
+     * segment rules as digests. Null when they are not hashed. It belongs to the file, not to the flag, so it is not
+     * part of what the flag serializes to.
+     */
+    public function getIdentifierHash(): ?IdentifierHash
+    {
+        return $this->identifierHash;
     }
 
     /**

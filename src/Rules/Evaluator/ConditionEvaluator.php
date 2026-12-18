@@ -10,6 +10,7 @@ use Zenmanage\Rules\Evaluator\Conditions\AttributeConditionEvaluator;
 use Zenmanage\Rules\Evaluator\Conditions\ConditionEvaluatorInterface;
 use Zenmanage\Rules\Evaluator\Conditions\ContextConditionEvaluator;
 use Zenmanage\Rules\Evaluator\Conditions\SegmentConditionEvaluator;
+use Zenmanage\Rules\IdentifierHash;
 
 /**
  * Evaluates conditions against a context.
@@ -32,7 +33,7 @@ final class ConditionEvaluator
     /**
      * Evaluate a condition against the given context.
      */
-    public function evaluate(Condition $condition, Context $context): bool
+    public function evaluate(Condition $condition, Context $context, ?IdentifierHash $identifierHash = null): bool
     {
         $selector = $condition->getSelector();
 
@@ -44,7 +45,7 @@ final class ConditionEvaluator
 
         foreach ($this->evaluators as $evaluator) {
             if ($evaluator->supports($selector)) {
-                return $evaluator->evaluate($condition, $context);
+                return $evaluator->evaluate($condition, $context, $identifierHash);
             }
         }
 

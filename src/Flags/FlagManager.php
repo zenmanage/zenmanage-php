@@ -10,6 +10,7 @@ use Zenmanage\Api\ApiClientInterface;
 use Zenmanage\Cache\CacheInterface;
 use Zenmanage\Exception\EvaluationException;
 use Zenmanage\Flags\Context\Context;
+use Zenmanage\Rules\IdentifierHash;
 use Zenmanage\Rules\RuleEngineInterface;
 
 /**
@@ -17,7 +18,13 @@ use Zenmanage\Rules\RuleEngineInterface;
  */
 final class FlagManager implements FlagManagerInterface
 {
-    private const CACHE_KEY = 'zenmanage_rules';
+    /**
+     * Where the rules are cached. Not the key releases before 5.5.0 used (`zenmanage_rules`): a file cached by this
+     * release can hold hashed identifiers, which an older release would compare with raw ones if an app went back to
+     * it. Those releases never read this key and this one never reads theirs, so the first load after an upgrade
+     * fetches the rules once.
+     */
+    private const CACHE_KEY = 'zenmanage_rules_v2';
 
     /**
      * Flag `type` values this SDK release knows how to evaluate. A rules payload
@@ -33,6 +40,18 @@ final class FlagManager implements FlagManagerInterface
     /** @var array<string, Flag>|null */
     private ?array $flags = null;
 
+    /**
+     * The marker of the loaded rules, when their context and segment identifiers are digests. Always set together
+     * with $flags, from the same file, because its salt is what made those digests.
+     */
+    private ?IdentifierHash $identifierHash = null;
+
+    /**
+     * Which warnings this manager has logged. Shared with the managers it is cloned into (a clone copies the object
+     * handle), so a marker the release can't use is reported once, not once per context.
+     */
+    private readonly WarningLedger $warned;
+
     private Context $context;
 
     private DefaultsCollection $defaults;
@@ -46,6 +65,7 @@ final class FlagManager implements FlagManagerInterface
     ) {
         $this->context = new Context('anonymous');
         $this->defaults = new DefaultsCollection();
+        $this->warned = new WarningLedger();
     }
 
     public function all(): array
@@ -266,7 +286,10 @@ final class FlagManager implements FlagManagerInterface
                 $data = json_decode($cached, true);
 
                 if (is_array($data) === true) {
-                    $this->flags = $this->filterUsableFlags($this->parseFlags($data));
+                    $this->useRules(
+                        $this->filterUsableFlags($this->parseFlags($data)),
+                        IdentifierHash::fromMarker($data['identifier_hash'] ?? null),
+                    );
 
                     return;
                 }
@@ -289,20 +312,44 @@ final class FlagManager implements FlagManagerInterface
         $this->logger->info('Fetching rules from API');
 
         $response = $this->apiClient->getRules();
-        $this->flags = $this->filterUsableFlags($response->getFlags());
+        $this->useRules($this->filterUsableFlags($response->getFlags()), $response->getIdentifierHash());
 
-        // Cache the rules
+        // Cache the rules, with the marker beside the flags it belongs to. A file without a marker is cached without
+        // one, so the next read goes back to comparing raw identifiers.
         $data = [
             'version' => $response->getVersion(),
-            'flags' => array_map(fn ($f) => $f->jsonSerialize(), $this->flags),
+            'flags' => array_map(fn ($f) => $f->jsonSerialize(), $this->flags ?? []),
         ];
+
+        if ($this->identifierHash !== null) {
+            $data['identifier_hash'] = $this->identifierHash->jsonSerialize();
+        }
 
         $this->cache->set(self::CACHE_KEY, json_encode($data) ?: '', $this->cacheTtl);
 
         $this->logger->info('Rules cached successfully', [
-            'flag_count' => count($this->flags),
+            'flag_count' => count($this->flags ?? []),
             'ttl' => $this->cacheTtl,
         ]);
+    }
+
+    /**
+     * Replace the loaded rules. The flags and the marker are replaced together, never one without the other, so a salt
+     * from one file is not kept with the flags of another and a file without a marker clears the previous one.
+     *
+     * @param array<string, Flag> $flags
+     */
+    private function useRules(array $flags, ?IdentifierHash $identifierHash): void
+    {
+        $this->flags = $flags;
+        $this->identifierHash = $identifierHash;
+
+        if ($identifierHash !== null && $identifierHash->isUsable() === false && $this->warned->isFirst('identifier_hash') === true) {
+            $this->logger->warning(
+                "The rules hash their identifiers in a way this release can't read; context and segment rules will not match",
+                ['algorithm' => $identifierHash->getAlgorithm()],
+            );
+        }
     }
 
     /**
@@ -424,6 +471,7 @@ final class FlagManager implements FlagManagerInterface
             name: $flag->getName(),
             target: $target,
             rules: $rules,
+            identifierHash: $this->identifierHash,
         );
 
         $evaluatedValue = $this->ruleEngine->evaluate($evaluationFlag, $this->context);

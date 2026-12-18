@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The SDK matches hashed identifiers. When the rules file lists the identifiers of its segment and context rules as digests, which it says with an `identifier_hash` marker, the SDK hashes the identifier of your context the same way (SHA-256 of the salt, a colon and the identifier, as lowercase hex) and compares digests. Rules files without the marker work as before, and percentage rollouts still bucket on the raw identifier. A marker the SDK can't use, such as an unknown algorithm or a missing salt, makes every segment and context rule not match, `notequal` and `notin` included, and logs one warning; attribute rules, rollouts and the flags' own values still work. The README has a "Hashed Identifiers" section, including what hashing does not protect. ([ZEN-2249](https://linear.app/zenmanage/issue/ZEN-2249))
+
+### Changed
+- The SDK caches its rules under a new key, `zenmanage_rules_v2`, together with the hashing marker. The first load after upgrading fetches the rules once, because a cache written by an older release is not read. A cache written by this release is not read by an older one, which keeps an app that goes back from comparing raw identifiers with digests. If you use a custom cache that expects the key `zenmanage_rules`, update it. ([ZEN-2249](https://linear.app/zenmanage/issue/ZEN-2249))
+
 ### Fixed
 - A flag whose value the SDK can't read is now treated as missing. A string flag whose value is `{"duration": "PT5S"}` made `single()` serve `""`, and `all()` list the flag, instead of your default. Now `single()` serves your default and `all()` leaves the flag out. That also covers a value of another type and a value of the wrong shape under the flag's own type, such as an object under `string`. The value is checked after the rollout and the rules have chosen it, so this holds for the flag's own value, for the value of a rule that matches and for the rollout's value. Only a context that is served such a value is affected: it is not served the rule after it or the flag's own value, and every other context is served as before. A flag with an unreadable own value still serves a readable value from a matching rule or rollout. A rule with nothing in its value is skipped, as a flag with nothing in its value is missing. The flag's key is logged at debug level. ([ZEN-2726](https://linear.app/zenmanage/issue/ZEN-2726))
 
