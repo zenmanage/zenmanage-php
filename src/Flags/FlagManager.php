@@ -49,10 +49,8 @@ final class FlagManager implements FlagManagerInterface
     /**
      * Which warnings this manager has logged. Shared with the managers it is cloned into (a clone copies the object
      * handle), so a marker the release can't use is reported once, not once per context.
-     *
-     * @var \ArrayObject<string, true>
      */
-    private readonly \ArrayObject $warned;
+    private readonly WarningLedger $warned;
 
     private Context $context;
 
@@ -67,7 +65,7 @@ final class FlagManager implements FlagManagerInterface
     ) {
         $this->context = new Context('anonymous');
         $this->defaults = new DefaultsCollection();
-        $this->warned = new \ArrayObject();
+        $this->warned = new WarningLedger();
     }
 
     public function all(): array
@@ -346,8 +344,7 @@ final class FlagManager implements FlagManagerInterface
         $this->flags = $flags;
         $this->identifierHash = $identifierHash;
 
-        if ($identifierHash !== null && $identifierHash->isUsable() === false && $this->warned->offsetExists('identifier_hash') === false) {
-            $this->warned->offsetSet('identifier_hash', true);
+        if ($identifierHash !== null && $identifierHash->isUsable() === false && $this->warned->isFirst('identifier_hash') === true) {
             $this->logger->warning(
                 "The rules hash their identifiers in a way this release can't read; context and segment rules will not match",
                 ['algorithm' => $identifierHash->getAlgorithm()],

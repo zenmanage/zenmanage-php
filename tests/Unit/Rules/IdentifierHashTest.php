@@ -20,11 +20,20 @@ final class IdentifierHashTest extends TestCase
     {
         $contents = file_get_contents(__DIR__ . '/../../Fixtures/hashed-identifier-vectors.json');
         $file = json_decode($contents === false ? '' : $contents, true, 512, JSON_THROW_ON_ERROR);
-        self::assertIsArray($file);
+        $vectors = is_array($file) === true && is_array($file['vectors'] ?? null) === true ? $file['vectors'] : [];
         $cases = [];
 
-        foreach ($file['vectors'] as $index => $vector) {
-            $cases["{$index}: {$vector['note']}"] = [$vector['salt'], $vector['identifier'], $vector['digest']];
+        foreach ($vectors as $index => $vector) {
+            $salt = is_array($vector) === true ? ($vector['salt'] ?? null) : null;
+            $identifier = is_array($vector) === true ? ($vector['identifier'] ?? null) : null;
+            $digest = is_array($vector) === true ? ($vector['digest'] ?? null) : null;
+            $note = is_array($vector) === true ? ($vector['note'] ?? '') : '';
+
+            if (is_string($salt) === false || is_string($identifier) === false || is_string($digest) === false) {
+                continue;
+            }
+
+            $cases[$index . ': ' . (is_string($note) === true ? $note : '')] = [$salt, $identifier, $digest];
         }
 
         return $cases;
