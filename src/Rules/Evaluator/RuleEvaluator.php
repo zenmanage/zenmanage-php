@@ -38,7 +38,7 @@ final class RuleEvaluator
                 continue;
             }
 
-            if ($this->evaluateRule($rule, $context, $flag->getIdentifierHash())) {
+            if ($this->evaluateRule($rule, $context, $flag->getIdentifierHash()) === true) {
                 // Return the rule's value
                 return $rule->getValue()->getValue();
             }

@@ -53,7 +53,7 @@ final class IdentifierHashTest extends TestCase
     public function testASaltThatLooksLikeHexIsUsedAsText(): void
     {
         $text = new IdentifierHash('sha256', 'ABCDEF0123456789ABCDEF0123456789');
-        $decoded = new IdentifierHash('sha256', hex2bin('ABCDEF0123456789ABCDEF0123456789') ?: '');
+        $decoded = new IdentifierHash('sha256', (string) hex2bin('ABCDEF0123456789ABCDEF0123456789'));
 
         $this->assertNotSame($decoded->digest('user-123'), $text->digest('user-123'));
         $this->assertSame('7d5c99ed6aa1', substr($text->digest('user-123'), 0, 12));
