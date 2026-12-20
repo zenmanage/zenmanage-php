@@ -28,7 +28,7 @@ final class ApiClient implements ApiClientInterface
     private const FINAL_RULES_STATUSES = [401, 403, 404];
     private const USAGE_TIMEOUT_SECONDS = 5.0;
     private const MAX_QUEUED_USAGE_REPORTS = 1000;
-    private const DEFAULT_SDK_VERSION = '5.4.2';
+    private const DEFAULT_SDK_VERSION = '5.5.0';
     private const PHP_CLIENT_AGENT = 'zenmanage-php';
     private const LARAVEL_CLIENT_AGENT = 'zenmanage-laravel';
 

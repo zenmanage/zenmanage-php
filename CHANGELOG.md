@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.5.0] - 2026-12-20
+
 ### Added
 - The SDK matches hashed identifiers. When the rules file lists the identifiers of its segment and context rules as digests, which it says with an `identifier_hash` marker, the SDK hashes the identifier of your context the same way (SHA-256 of the salt, a colon and the identifier, as lowercase hex) and compares digests. Rules files without the marker work as before, and percentage rollouts still bucket on the raw identifier. A marker the SDK can't use, such as an unknown algorithm or a missing salt, makes every segment and context rule not match, `notequal` and `notin` included, and logs one warning; attribute rules, rollouts and the flags' own values still work. The README has a "Hashed Identifiers" section, including what hashing does not protect. ([ZEN-2249](https://linear.app/zenmanage/issue/ZEN-2249))
 
