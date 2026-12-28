@@ -145,7 +145,11 @@ final class FileSystemCache implements CacheInterface
     {
         // mkdir() also fails when another process creates the directory, or one above it, at the same moment
         for ($attempt = 0; $attempt < self::CREATE_ATTEMPTS && is_dir($this->cacheDirectory) === false; $attempt++) {
-            @mkdir($this->cacheDirectory, 0755, true);
+            try {
+                @mkdir($this->cacheDirectory, 0755, true);
+            } catch (\Throwable) {
+                // The app's error handler can throw for a warning, even one that is silenced
+            }
         }
 
         if (is_dir($this->cacheDirectory) === false) {

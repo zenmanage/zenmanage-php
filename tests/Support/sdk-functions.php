@@ -45,6 +45,7 @@ namespace Zenmanage\Cache {
         if (Files::$createdByAnotherProcess !== null) {
             \mkdir(Files::$createdByAnotherProcess);
             Files::$createdByAnotherProcess = null;
+            trigger_error('mkdir(): File exists', E_USER_WARNING);
 
             return false;
         }

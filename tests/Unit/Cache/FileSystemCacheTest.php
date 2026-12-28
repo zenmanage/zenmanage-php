@@ -179,6 +179,21 @@ final class FileSystemCacheTest extends TestCase
         }
     }
 
+    public function testAnErrorHandlerThatThrowsDoesNotStopItFromTryingAgain(): void
+    {
+        $directory = "{$this->directory}/cache";
+        Files::$createdByAnotherProcess = $directory;
+        set_error_handler(static fn (int $level, string $message) => throw new \ErrorException($message, 0, $level));
+
+        try {
+            new FileSystemCache($directory);
+            $this->assertDirectoryExists($directory);
+        } finally {
+            restore_error_handler();
+            rmdir($directory);
+        }
+    }
+
     public function testSaysWhenItCannotCreateTheDirectory(): void
     {
         $this->cache->set('key', 'value');
