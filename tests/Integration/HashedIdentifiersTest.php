@@ -409,7 +409,7 @@ final class HashedIdentifiersTest extends TestCase
 
         // The hashed file was downloaded, not the old cache read: raw comparison would not match its digest.
         $this->assertSame('rule', $manager->withContext(Context::single('user', 'user-123'))->single('mode')->asString());
-        $this->assertNotNull($cache->get('zenmanage_rules_v2'));
+        $this->assertNotNull($cache->get('zenmanage_rules_v3'));
     }
 
     public function testARefreshReplacesTheMarkerWithTheFlags(): void
@@ -470,7 +470,7 @@ final class HashedIdentifiersTest extends TestCase
      */
     private function cachedFile(InMemoryCache $cache): array
     {
-        $cached = json_decode((string) $cache->get('zenmanage_rules_v2'), true);
+        $cached = json_decode((string) $cache->get('zenmanage_rules_v3'), true);
         $this->assertIsArray($cached);
 
         return $cached;
@@ -583,7 +583,7 @@ final class HashedIdentifiersTest extends TestCase
         if ($source === 'cache' || $source === 'reuse') {
             // 'reuse' reads what is in the cache already, which an earlier manager wrote.
             if ($source === 'cache') {
-                $cache->set('zenmanage_rules_v2', json_encode($file, JSON_THROW_ON_ERROR), 3600);
+                $cache->set('zenmanage_rules_v3', json_encode($file, JSON_THROW_ON_ERROR), 3600);
             }
 
             $apiClient->shouldNotReceive('getRules');

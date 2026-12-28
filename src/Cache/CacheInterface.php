@@ -17,6 +17,9 @@ interface CacheInterface
     /**
      * Store a value in the cache with optional TTL.
      *
+     * The SDK keeps its entries 30 days longer than the configured cache TTL, for requests while the API can't be
+     * reached. Memcached reads that many seconds as a date, so give it `time() + $ttl`.
+     *
      * @param int|null $ttl Time to live in seconds, null for no expiration
      */
     public function set(string $key, string $value, ?int $ttl = null): void;

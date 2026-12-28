@@ -19,38 +19,9 @@ use Zenmanage\Rules\RuleEngineInterface;
 final class FlagManager implements FlagManagerInterface
 {
     /**
-     * Where the rules are cached. Not the key releases before 5.5.0 used (`zenmanage_rules`): a file cached by this
-     * release can hold hashed identifiers, which an older release would compare with raw ones if an app went back to
-     * it. Those releases never read this key and this one never reads theirs, so the first load after an upgrade
-     * fetches the rules once.
+     * The rules, and when they are loaded. A clone copies the handle, so a manager and all its copies share them.
      */
-    private const CACHE_KEY = 'zenmanage_rules_v2';
-
-    /**
-     * Flag `type` values this SDK release knows how to evaluate. A rules payload
-     * may include a flag type introduced after this SDK was released — such
-     * flags are treated as if they weren't present in the payload at all, so
-     * callers fall through to their own default handling instead of receiving
-     * a nonsensical evaluated value.
-     *
-     * @var string[]
-     */
-    private const KNOWN_FLAG_TYPES = ['boolean', 'string', 'number', 'json'];
-
-    /** @var array<string, Flag>|null */
-    private ?array $flags = null;
-
-    /**
-     * The marker of the loaded rules, when their context and segment identifiers are digests. Always set together
-     * with $flags, from the same file, because its salt is what made those digests.
-     */
-    private ?IdentifierHash $identifierHash = null;
-
-    /**
-     * Which warnings this manager has logged. Shared with the managers it is cloned into (a clone copies the object
-     * handle), so a marker the release can't use is reported once, not once per context.
-     */
-    private readonly WarningLedger $warned;
+    private readonly RuleStore $rules;
 
     private Context $context;
 
@@ -58,22 +29,23 @@ final class FlagManager implements FlagManagerInterface
 
     public function __construct(
         private readonly ApiClientInterface $apiClient,
-        private readonly CacheInterface $cache,
+        CacheInterface $cache,
         private readonly RuleEngineInterface $ruleEngine,
-        private readonly int $cacheTtl,
+        int $cacheTtl,
         private readonly LoggerInterface $logger = new NullLogger(),
     ) {
         $this->context = new Context('anonymous');
         $this->defaults = new DefaultsCollection();
-        $this->warned = new WarningLedger();
+        $this->rules = new RuleStore($apiClient, $cache, $cacheTtl, $logger);
     }
 
     public function all(): array
     {
         $evaluatedByKey = [];
+        $rules = $this->rules->current();
 
-        foreach ($this->loadFlagsOrFallBackToDefaults() as $key => $flag) {
-            $evaluated = $this->evaluateFlag($flag);
+        foreach ($rules->flags ?? [] as $key => $flag) {
+            $evaluated = $this->evaluateFlag($flag, $rules?->identifierHash);
 
             if ($evaluated !== null) {
                 $evaluatedByKey[$key] = $evaluated;
@@ -91,9 +63,9 @@ final class FlagManager implements FlagManagerInterface
 
     public function single(string $key, mixed $default = null): Flag
     {
-        $flags = $this->loadFlagsOrFallBackToDefaults();
-
-        $evaluated = array_key_exists($key, $flags) === true ? $this->evaluateFlag($flags[$key]) : null;
+        $rules = $this->rules->current();
+        $flag = $rules->flags[$key] ?? null;
+        $evaluated = $flag !== null ? $this->evaluateFlag($flag, $rules?->identifierHash) : null;
 
         if ($evaluated !== null) {
             // Report usage for this flag, including the effective default (inline
@@ -104,7 +76,7 @@ final class FlagManager implements FlagManagerInterface
             return $evaluated;
         }
 
-        // Flag not found, or it has no value for this context (including when rule-loading failed outright): fall back
+        // Flag not found, or it has no value for this context (including when there are no rules): fall back
         // to the effective default (inline parameter, prioritized over a
         // DefaultsCollection entry), if one exists
         $effectiveDefault = $this->resolveEffectiveDefault($key, $default);
@@ -117,19 +89,22 @@ final class FlagManager implements FlagManagerInterface
             return $flagFromDefault;
         }
 
-        throw new EvaluationException("Flag not found: {$key}");
+        $error = $this->rules->lastError();
+
+        if ($error === null) {
+            throw new EvaluationException("Flag not found: {$key}");
+        }
+
+        $reason = $error->getMessage() === '' ? $error::class : $error->getMessage();
+
+        throw new EvaluationException("Flag not found: {$key} (rules failed to load: {$reason})", 0, $error);
     }
 
     /**
-     * Return a clone of this manager scoped to $context.
+     * Return a copy of this manager scoped to $context.
      *
-     * The clone snapshots the parent's currently-loaded flags at the moment
-     * it's created. Calling refreshRules() on either the clone or the parent
-     * afterwards only updates that instance — the two do not share state, so
-     * the other keeps evaluating against the flags it already had. This is
-     * intentional: it keeps a scoped manager's results stable for its
-     * lifetime instead of shifting underfoot from an unrelated refresh
-     * elsewhere.
+     * A manager and every copy made from it share the rules. When one of them loads or refreshes the rules, all of them
+     * evaluate with the new ones, also copies made before. Making a copy costs no request to the API.
      */
     public function withContext(Context $context): self
     {
@@ -140,10 +115,9 @@ final class FlagManager implements FlagManagerInterface
     }
 
     /**
-     * Return a clone of this manager scoped to $defaults.
+     * Return a copy of this manager that serves $defaults for flags that are missing.
      *
-     * See withContext() for the clone/refresh isolation semantics — they
-     * apply identically here.
+     * It shares the rules with this manager, as a copy from withContext() does.
      */
     public function withDefaults(DefaultsCollection $defaults): self
     {
@@ -186,200 +160,15 @@ final class FlagManager implements FlagManagerInterface
     }
 
     /**
-     * Reload flags from the API into this instance only.
+     * Load the rules from the API now, for this manager and every copy of it.
      *
-     * A manager obtained via withContext()/withDefaults() does not share
-     * flag storage with the instance it was cloned from, so refreshing one
-     * never affects the other.
+     * It always asks the API, also during the wait after a failed load. If that fails it throws, evaluations go on with
+     * the rules they had, and none of them asks again for 30 seconds, or for the cache TTL if that is shorter. It also
+     * throws when the cache can't save the new rules, since other requests then don't get them. This manager does.
      */
     public function refreshRules(): void
     {
-        $this->logger->info('Refreshing rules from API');
-
-        $this->loadRulesFromApi();
-    }
-
-    /**
-     * Load the current flag set, falling back to an empty array (so callers fall
-     * through to their own defaults handling) if rule-loading fails outright.
-     *
-     * @return array<string, Flag>
-     */
-    private function loadFlagsOrFallBackToDefaults(): array
-    {
-        try {
-            $this->ensureRulesLoaded();
-
-            return $this->flags ?? [];
-        } catch (\Throwable $e) {
-            $this->logger->warning('Failed to load rules, falling back to configured defaults', [
-                'error' => $e->getMessage(),
-            ]);
-
-            return [];
-        }
-    }
-
-    /**
-     * Drop flags this SDK release can't use (an unrecognized or missing `type`, or no value to serve), and index the
-     * survivors by key so single() can look a flag up directly instead of
-     * scanning. These are treated as though they weren't returned by the API at
-     * all, so both all() and single() fall through to their existing
-     * default-handling / not-found paths instead of evaluating a value this SDK
-     * can't interpret.
-     *
-     * Applied once per rule load/refresh (not per evaluation), so filtering
-     * cost and the "skipping flag" log line don't scale with lookup volume.
-     *
-     * @param Flag[] $flags
-     *
-     * @return array<string, Flag>
-     */
-    private function filterUsableFlags(array $flags): array
-    {
-        $known = [];
-
-        foreach ($flags as $flag) {
-            if (in_array($flag->getType(), self::KNOWN_FLAG_TYPES, true) === false) {
-                $this->logger->warning('Skipping flag with unrecognized type; falling back to default', [
-                    'key' => $flag->getKey(),
-                    'type' => $flag->getType(),
-                ]);
-
-                continue;
-            }
-
-            // A flag with no published value can still carry a rollout that has one.
-            if (
-                $flag->getTarget()->getValue()->hasContent() === false
-                && ($flag->getRollout()?->getTarget()->getValue()->hasContent() ?? false) === false
-            ) {
-                $this->logger->warning('Skipping flag with no value; falling back to default', [
-                    'key' => $flag->getKey(),
-                ]);
-
-                continue;
-            }
-
-            $known[$flag->getKey()] = $flag;
-        }
-
-        return $known;
-    }
-
-    /**
-     * Ensure rules are loaded (from cache or API).
-     */
-    private function ensureRulesLoaded(): void
-    {
-        if ($this->flags !== null) {
-            return;
-        }
-
-        // Try to load from cache first
-        $cached = $this->cache->get(self::CACHE_KEY);
-
-        if ($cached !== null) {
-            $this->logger->debug('Loading rules from cache');
-
-            try {
-                $data = json_decode($cached, true);
-
-                if (is_array($data) === true) {
-                    $this->useRules(
-                        $this->filterUsableFlags($this->parseFlags($data)),
-                        IdentifierHash::fromMarker($data['identifier_hash'] ?? null),
-                    );
-
-                    return;
-                }
-            } catch (\Exception $e) {
-                $this->logger->warning('Failed to parse cached rules', [
-                    'error' => $e->getMessage(),
-                ]);
-            }
-        }
-
-        // Load from API
-        $this->loadRulesFromApi();
-    }
-
-    /**
-     * Load rules from the API and cache them.
-     */
-    private function loadRulesFromApi(): void
-    {
-        $this->logger->info('Fetching rules from API');
-
-        $response = $this->apiClient->getRules();
-        $this->useRules($this->filterUsableFlags($response->getFlags()), $response->getIdentifierHash());
-
-        // Cache the rules, with the marker beside the flags it belongs to. A file without a marker is cached without
-        // one, so the next read goes back to comparing raw identifiers.
-        $data = [
-            'version' => $response->getVersion(),
-            'flags' => array_map(fn ($f) => $f->jsonSerialize(), $this->flags ?? []),
-        ];
-
-        if ($this->identifierHash !== null) {
-            $data['identifier_hash'] = $this->identifierHash->jsonSerialize();
-        }
-
-        $this->cache->set(self::CACHE_KEY, json_encode($data) ?: '', $this->cacheTtl);
-
-        $this->logger->info('Rules cached successfully', [
-            'flag_count' => count($this->flags ?? []),
-            'ttl' => $this->cacheTtl,
-        ]);
-    }
-
-    /**
-     * Replace the loaded rules. The flags and the marker are replaced together, never one without the other, so a salt
-     * from one file is not kept with the flags of another and a file without a marker clears the previous one.
-     *
-     * @param array<string, Flag> $flags
-     */
-    private function useRules(array $flags, ?IdentifierHash $identifierHash): void
-    {
-        $this->flags = $flags;
-        $this->identifierHash = $identifierHash;
-
-        if ($identifierHash !== null && $identifierHash->isUsable() === false && $this->warned->isFirst('identifier_hash') === true) {
-            $this->logger->warning(
-                "The rules hash their identifiers in a way this release can't read; context and segment rules will not match",
-                ['algorithm' => $identifierHash->getAlgorithm()],
-            );
-        }
-    }
-
-    /**
-     * Parse flags from cached data.
-     *
-     * @param array<array-key, mixed> $data
-     *
-     * @return Flag[]
-     */
-    private function parseFlags(array $data): array
-    {
-        $flags = [];
-
-        if (isset($data['flags']) === true && is_array($data['flags']) === true) {
-            foreach ($data['flags'] as $flagData) {
-                if (is_array($flagData) === false) {
-                    continue;
-                }
-
-                try {
-                    $flags[] = Flag::fromArray($flagData);
-                } catch (\Exception $e) {
-                    $this->logger->warning('Failed to parse flag', [
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            }
-        }
-
-        return $flags;
+        $this->rules->refresh();
     }
 
     /**
@@ -435,8 +224,10 @@ final class FlagManager implements FlagManagerInterface
      *
      * Returns null when the selected target has no value, or the value the rollout and rules chose is one this release
      * can't read for the flag's type, so the flag is treated as missing for this context.
+     *
+     * @param IdentifierHash|null $identifierHash the marker of the rules file the flag is from
      */
-    private function evaluateFlag(Flag $flag): ?Flag
+    private function evaluateFlag(Flag $flag, ?IdentifierHash $identifierHash): ?Flag
     {
         $rollout = $flag->getRollout();
         $target = $flag->getTarget();
@@ -471,7 +262,7 @@ final class FlagManager implements FlagManagerInterface
             name: $flag->getName(),
             target: $target,
             rules: $rules,
-            identifierHash: $this->identifierHash,
+            identifierHash: $identifierHash,
         );
 
         $evaluatedValue = $this->ruleEngine->evaluate($evaluationFlag, $this->context);

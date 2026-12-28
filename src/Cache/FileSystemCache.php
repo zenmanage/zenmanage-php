@@ -70,9 +70,28 @@ final class FileSystemCache implements CacheInterface
             throw new CacheException("Failed to encode cache data for key: {$key}");
         }
 
-        $result = @file_put_contents($filePath, $content, LOCK_EX);
+        // Written next to the file and then renamed, so that a process that reads at the same moment gets the old value
+        // or the new one, never half of it, and a full disk doesn't cost the old one.
+        $newPath = $this->cacheDirectory . '/' . md5($key) . '.' . bin2hex(random_bytes(6)) . self::FILE_EXTENSION;
+        $isWritten = @file_put_contents($newPath, $content) === strlen($content);
 
-        if ($result === false) {
+        if ($isWritten === true) {
+            clearstatcache(true, $filePath);
+            $permissions = @fileperms($filePath);
+
+            if ($permissions !== false) {
+                @chmod($newPath, $permissions & 0777);
+            }
+
+            if (@rename($newPath, $filePath) === true) {
+                return;
+            }
+        }
+
+        @unlink($newPath);
+
+        // Windows doesn't replace a file that another process has open, so it is written in place.
+        if ($isWritten === false || @file_put_contents($filePath, $content, LOCK_EX) === false) {
             throw new CacheException("Failed to write cache file: {$filePath}");
         }
     }

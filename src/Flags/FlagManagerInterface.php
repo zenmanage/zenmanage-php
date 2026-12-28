@@ -12,7 +12,9 @@ use Zenmanage\Flags\Context\Context;
 interface FlagManagerInterface
 {
     /**
-     * Get all available flags.
+     * Get all available flags, and the entries of the defaults collection for flags that are missing.
+     *
+     * When the rules can't be loaded and there are none from before, these are the defaults, or nothing without any.
      *
      * @return Flag[]
      */
@@ -26,20 +28,17 @@ interface FlagManagerInterface
     public function single(string $key, mixed $default = null): Flag;
 
     /**
-     * Return a clone of this manager with the evaluation context set.
+     * Return a copy of this manager with the evaluation context set.
      *
-     * The clone snapshots the parent's currently-loaded flags at the moment
-     * it's created and does not share flag storage with it afterwards —
-     * calling refreshRules() on either the clone or the parent only updates
-     * that instance, never the other.
+     * A manager and every copy made from it share the rules. When one of them loads or refreshes the rules, all of them
+     * evaluate with the new ones, also copies made before.
      */
     public function withContext(Context $context): self;
 
     /**
-     * Return a clone of this manager with default values set.
+     * Return a copy of this manager with default values set.
      *
-     * See withContext() for the clone/refresh isolation semantics — they
-     * apply identically here.
+     * It shares the rules with this manager, as a copy from withContext() does.
      */
     public function withDefaults(DefaultsCollection $defaults): self;
 
@@ -53,11 +52,10 @@ interface FlagManagerInterface
     public function reportUsage(string $key, ?Context $context = null, mixed $defaultValue = null): void;
 
     /**
-     * Refresh rules from the API into this instance only.
+     * Load the rules from the API now, for this manager and every copy of it.
      *
-     * A manager obtained via withContext()/withDefaults() does not share
-     * flag storage with the instance it was cloned from, so refreshing one
-     * never affects the other.
+     * It always asks the API, also during the wait after a failed load. If that fails it throws, evaluations go on with
+     * the rules they had, and none of them asks again for 30 seconds, or for the cache TTL if that is shorter.
      */
     public function refreshRules(): void;
 }

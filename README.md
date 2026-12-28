@@ -449,7 +449,7 @@ Zenmanage can write the identifiers that segment and context rules list (emails,
 - Percentage rollouts still bucket on the raw identifier of your context.
 - A context with no identifier, or an empty one, matches no segment or context rule, `notequal` and `notin` included. Attribute rules still apply to it.
 - A marker this release can't use (an algorithm it doesn't know, or no salt) makes every segment and context rule not match, `notequal` and `notin` included, and logs one warning. Attribute rules, rollouts and the flags' own values still work.
-- Rules are cached under the key `zenmanage_rules_v2`, together with the marker. Releases before 5.5.0 used `zenmanage_rules`, so the first load after upgrading fetches the rules once, and an app that goes back to an older release never reads hashed rules. A custom cache that expects the old key needs the new one.
+- Rules are cached together with the marker, under a key that older releases don't read. An app that goes back to a release that can't match digests never gets hashed rules. See [Custom Caches](#custom-caches).
 
 The salt is public, and SHA-256 is fast, so the digests hide identifiers without protecting them from an offline dictionary attack: a predictable value such as an email address or a sequential ID can be guessed from a list and confirmed against the digests. Hashing stops anyone reading the list of targeted identifiers straight out of the rules file, not someone who already has, or can guess, the identifier. Random IDs (UUIDs, ULIDs) are not practical to guess.
 
@@ -534,7 +534,9 @@ A flag's `type` is one of `boolean`, `string`, `number`, or `json`. Each type ha
 
 ## Performance - Caching Rules
 
-The SDK caches flag rules to minimize API calls. Rules are fetched once, then served from cache.
+The SDK caches flag rules to minimize API calls. The first evaluation loads the rules, and the first one after the [cache TTL](#cache-duration) loads them again. Everything in between is served from memory or from your cache.
+
+A flag manager and every copy made from it with `withContext()` or `withDefaults()` share the rules, so one load or refresh serves them all. Making a copy costs no request to the API.
 
 ### Default Setup (In-Memory)
 
@@ -587,10 +589,12 @@ Control how long rules are cached:
 
 **Recommendation:** Start with 5-10 minutes in production. Increase once flags are stable.
 
+A queue worker, a daemon or an Octane app loads the rules again after the TTL too. With a TTL of 0, rules in memory never expire, so only `refreshRules()` or a restart replaces them, and each new process or request asks the API.
+
 ### Disable Cache (Testing Only)
 
 ```php
-// Always fetch fresh from API
+// Nothing is saved, so every request loads the rules from the API
 $config = ConfigBuilder::create()
     ->withCacheBackend('null')
     ->build();
@@ -603,6 +607,28 @@ Force a fresh fetch from the API:
 ```php
 $zenmanage->flags()->refreshRules();
 ```
+
+This always asks the API. It throws if the API can't be reached, and your flags keep the values they had. It also throws if the cache can't save the new rules, because other requests then don't get them.
+
+### When the API Can't Be Reached
+
+- Flags keep the values they had. If there are no rules yet, `single()` serves your default and `all()` returns the entries of your defaults collection. Only `single()` for a flag with no default throws `EvaluationException`, as it does for any missing flag. Its message says why the rules failed to load, and `getPrevious()` returns that error.
+- After a failed load, no evaluation asks the API again for 30 seconds, or for the cache TTL if that is shorter. `refreshRules()` doesn't wait. If it fails, the 30 seconds start again, and after them the next evaluation asks the API.
+- Each failed load logs one warning that gives the reason, and says if the old rules or your defaults are served. Each of its attempts also logs `Failed to fetch rules`.
+- A new request or process uses the rules in your cache, also if they are older than the cache TTL. The API is still asked first.
+
+Under PHP-FPM a request starts with nothing in memory. The old rules and the 30 seconds last from one request to the next only with a cache that does too, such as `filesystem`. With the default `memory` cache, every request in an outage asks the API, waits for it and serves your defaults.
+
+### Custom Caches
+
+You can pass your own `CacheInterface` to `FlagManager`. The SDK uses two keys:
+
+- `zenmanage_rules_v3` holds the rules, with the time the API was asked for them in `zenmanage_asked_at`. An entry without that field, such as a file you put there yourself, counts as new. Version 5.5.0 used `zenmanage_rules_v2`, and those before it `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once.
+- `zenmanage_rules_wait` is written after a failed load, and says until when no evaluation asks the API.
+
+Both get a `$ttl` of 30 days longer than the cache TTL, so the rules are still there in an outage. Your cache doesn't have to check how old they are. **Memcached reads a lifetime of more than 30 days as a date**, and the entry is gone at once. If you call the `Memcached` extension yourself, pass `time() + $ttl` instead of `$ttl`. The Laravel and Symfony cache stores already do.
+
+A cache that throws doesn't break an evaluation. The SDK logs a warning and goes on without it.
 
 ## Usage Reporting
 
@@ -680,9 +706,11 @@ $showNewUI = $zenmanage->flags()->single('new-ui', false)->isEnabled();
 ### Handle API Failures
 
 If the API is unreachable, the SDK will:
-1. Use cached rules (if available)
+1. Use the rules it has, or those in your cache, also when they are older than the cache TTL
 2. Fall back to default values (if provided)
 3. Throw exception (if no defaults)
+
+It asks the API again after 30 seconds. See [When the API Can't Be Reached](#when-the-api-cant-be-reached).
 
 **Recommended pattern:**
 

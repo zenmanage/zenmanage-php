@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The rules are loaded again after the cache TTL, which is an hour unless you set it. Before, a flag manager that had loaded its rules kept them until you called `refreshRules()` or the process ended, so queue workers, daemons and Octane apps never got new ones by themselves. PHP-FPM requests see no difference. With a TTL of 0, rules in memory still never expire. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- Copies share the rules. A flag manager and every copy made from it with `withContext()` or `withDefaults()` now have one set of rules, so a refresh or reload by one of them reaches all of them, also copies made before. Before, a copy kept the rules it was made with, and a copy made before the first load loaded its own. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- The cache keeps the rules for 30 days past the cache TTL. A custom cache now gets that longer time as the `$ttl` of `set()`. **If yours calls the `Memcached` extension directly, pass `time() + $ttl` to it**, because Memcached reads more than 30 days as a date and drops the entry at once. See [UPGRADING.md](UPGRADING.md). ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- The rules are cached under a new key, `zenmanage_rules_v3`, and a failed load is noted under `zenmanage_rules_wait`. The first load after upgrading fetches the rules once. An app that goes back to 5.5.0 doesn't read the new key, so it never gets rules that were kept past the TTL, which that release would use without loading them again. A custom cache needs no change for this unless it names the old key. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- When the rules can't be loaded, the `EvaluationException` that `single()` throws for a flag without a default says why in its message, and `getPrevious()` returns the load error. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+
+### Fixed
+- An outage of the API no longer makes every `single()` and `all()` ask it again, up to three times, and wait for it. After a failed load, evaluations wait 30 seconds before they ask again, or the cache TTL if that is shorter. Until then they use the old rules, or your defaults if there are none. The wait is kept in your cache too, so with the `filesystem` cache it holds for the next requests. `refreshRules()` doesn't wait. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- A request in an outage that is longer than the cache TTL now gets the rules in your cache instead of your defaults. The API is still asked first. This needs a cache that outlives the request, such as `filesystem`. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- A failed load logs one warning, not one for every evaluation. It says why the load failed, and if the old rules or your defaults are served. Each attempt still logs `Failed to fetch rules`. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- A cache that throws no longer costs you the rules that were just loaded, or takes `all()` and `single()` to your defaults. The SDK logs a warning and goes on without the cache. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- A request that reads the `filesystem` cache while another one writes it no longer gets half a file. A full disk no longer costs the value that was there. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- A logger or cache that evaluates a flag while the rules are being loaded no longer makes the SDK load them again without end. It gets the old rules, or your defaults. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+
 ## [5.5.0] - 2026-12-20
 
 ### Added
