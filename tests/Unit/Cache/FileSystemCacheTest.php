@@ -103,6 +103,19 @@ final class FileSystemCacheTest extends TestCase
         $this->assertSame(0664, self::permissions($file));
     }
 
+    /** Someone can have closed the file to other users of the server, and the new one is written beside it. */
+    public function testANewFileIsAsPrivateAsTheOldOneBeforeAnythingIsInIt(): void
+    {
+        $this->cache->set('key', 'old');
+        chmod($this->files()[0], 0600);
+
+        $this->cache->set('key', 'new');
+
+        $this->assertSame(0600, Files::$permissionsBeforeContent);
+        $this->assertSame(0600, self::permissions($this->files()[0]));
+        $this->assertSame('new', $this->cache->get('key'));
+    }
+
     public function testSaysWhenItCannotWrite(): void
     {
         $this->cache->set('key', 'old');

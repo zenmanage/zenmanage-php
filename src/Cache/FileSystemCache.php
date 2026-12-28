@@ -73,19 +73,11 @@ final class FileSystemCache implements CacheInterface
         // Written next to the file and then renamed, so that a process that reads at the same moment gets the old value
         // or the new one, never half of it, and a full disk doesn't cost the old one.
         $newPath = $this->cacheDirectory . '/' . md5($key) . '.' . bin2hex(random_bytes(6)) . self::FILE_EXTENSION;
+        $this->copyAccess($filePath, $newPath);
         $isWritten = @file_put_contents($newPath, $content) === strlen($content);
 
-        if ($isWritten === true) {
-            clearstatcache(true, $filePath);
-            $permissions = @fileperms($filePath);
-
-            if ($permissions !== false) {
-                @chmod($newPath, $permissions & 0777);
-            }
-
-            if (@rename($newPath, $filePath) === true) {
-                return;
-            }
+        if ($isWritten === true && @rename($newPath, $filePath) === true) {
+            return;
         }
 
         @unlink($newPath);
@@ -121,6 +113,24 @@ final class FileSystemCache implements CacheInterface
         foreach ($files as $file) {
             @unlink($file);
         }
+    }
+
+    /**
+     * Make an empty file that the same users can read and write as this one, as far as this process may do that. A site
+     * and its command line can run as different users.
+     */
+    private function copyAccess(string $filePath, string $newPath): void
+    {
+        clearstatcache(true, $filePath);
+        $file = @stat($filePath);
+
+        if ($file === false || @touch($newPath) === false) {
+            return;
+        }
+
+        @chown($newPath, $file['uid']);
+        @chgrp($newPath, $file['gid']);
+        @chmod($newPath, $file['mode'] & 0777);
     }
 
     private function getFilePath(string $key): string

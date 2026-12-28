@@ -12,4 +12,7 @@ final class Files
 
     /** Only the first part of a file is written. */
     public static bool $diskIsFull = false;
+
+    /** The permissions the last file had when its content was written, or null if it was not there yet. */
+    public static ?int $permissionsBeforeContent = null;
 }

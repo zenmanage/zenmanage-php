@@ -42,6 +42,9 @@ namespace Zenmanage\Cache {
 
     function file_put_contents(string $file, string $content, int $flags = 0): int|false
     {
+        clearstatcache();
+        Files::$permissionsBeforeContent = file_exists($file) === true ? fileperms($file) & 0777 : null;
+
         if (Files::$diskIsFull === true) {
             \file_put_contents($file, substr($content, 0, 10), $flags);
 
