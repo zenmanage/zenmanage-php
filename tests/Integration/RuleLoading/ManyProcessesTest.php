@@ -40,6 +40,8 @@ final class ManyProcessesTest extends RuleLoadingTestCase
         $processes = [];
 
         for ($count = 0; $count < self::PROCESSES; $count++) {
+            // False positive: the command is PHP itself with a script of this test, and no shell parses it.
+            // nosemgrep: php.lang.security.exec-use.exec-use, php_exec_rule-exec-use
             $process = proc_open(
                 [PHP_BINARY, __DIR__ . '/process.php'],
                 [1 => ['file', "{$directory}/served-{$count}.txt", 'w'], 2 => ['file', "{$directory}/errors.txt", 'a']],
@@ -65,7 +67,9 @@ final class ManyProcessesTest extends RuleLoadingTestCase
         }
 
         foreach (array_keys($processes) as $count) {
-            foreach (file("{$directory}/served-{$count}.txt", FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+            $served = trim((string) file_get_contents("{$directory}/served-{$count}.txt"));
+
+            foreach (explode(PHP_EOL, $served) as $line) {
                 [$time, $color] = explode(' ', $line);
                 $this->assertNotSame('default', $color);
 

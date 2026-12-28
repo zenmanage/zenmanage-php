@@ -52,7 +52,8 @@ abstract class RuleLoadingTestCase extends TestCase
         Clock::restart();
 
         foreach ($this->directories as $directory) {
-            array_map(unlink(...), glob("{$directory}/*") ?: []);
+            $files = glob("{$directory}/*");
+            array_map(unlink(...), $files === false ? [] : $files);
             rmdir($directory);
         }
     }

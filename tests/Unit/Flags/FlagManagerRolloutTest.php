@@ -57,11 +57,11 @@ final class FlagManagerRolloutTest extends TestCase
         $payload = json_encode([
             'version' => '2026-02-24',
             'flags' => $flagArrays,
-        ]);
+        ], JSON_THROW_ON_ERROR);
 
         /** @var \Mockery\Expectation $cacheGet */
         $cacheGet = $this->cache->shouldReceive('get');
-        $cacheGet->andReturnUsing(static fn (string $key): ?string => $key === 'zenmanage_rules_v3' ? ($payload ?: null) : null);
+        $cacheGet->andReturnUsing(static fn (string $key): ?string => $key === 'zenmanage_rules_v3' ? $payload : null);
     }
 
     private function createManager(): FlagManager
