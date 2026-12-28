@@ -12,6 +12,7 @@ use Zenmanage\Exception\CacheException;
 final class FileSystemCache implements CacheInterface
 {
     private const FILE_EXTENSION = '.cache';
+    private const CREATE_ATTEMPTS = 5;
 
     public function __construct(
         private readonly string $cacheDirectory,
@@ -142,12 +143,17 @@ final class FileSystemCache implements CacheInterface
 
     private function ensureDirectoryExists(): void
     {
-        if (is_dir($this->cacheDirectory) === false) {
-            $result = @mkdir($this->cacheDirectory, 0755, true);
-
-            if ($result === false) {
-                throw new CacheException("Failed to create cache directory: {$this->cacheDirectory}");
+        // mkdir() also fails when another process creates the directory, or one above it, at the same moment
+        for ($attempt = 0; $attempt < self::CREATE_ATTEMPTS && is_dir($this->cacheDirectory) === false; $attempt++) {
+            try {
+                @mkdir($this->cacheDirectory, 0755, true);
+            } catch (\Throwable) {
+                // The app's error handler can throw for a warning, even one that is silenced
             }
+        }
+
+        if (is_dir($this->cacheDirectory) === false) {
+            throw new CacheException("Failed to create cache directory: {$this->cacheDirectory}");
         }
 
         if (is_writable($this->cacheDirectory) === false) {

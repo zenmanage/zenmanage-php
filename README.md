@@ -658,35 +658,43 @@ Turn reporting off with `withUsageReporting(false)`.
 
 ## Logging & Debugging
 
-Get visibility into what the SDK is doing by providing a PSR-3 logger:
+Get visibility into what the SDK is doing by passing a PSR-3 logger as the second argument:
 
 ```php
-use Psr\Log\LoggerInterface;
+use Zenmanage\Config\ConfigBuilder;
+use Zenmanage\Zenmanage;
 
 $config = ConfigBuilder::create()
     ->withEnvironmentToken('srv_your_server_key')
-    ->withLogger($yourLogger)
     ->build();
+
+$zenmanage = new Zenmanage($config, $yourLogger);
 ```
 
 **What gets logged:**
-- API requests and responses
-- Cache hits and misses
-- Rule evaluation results
-- Errors and exceptions
+- Debug and info: loading the rules from the API or your cache, and usage reports
+- Warnings: a load that failed and why, a flag the SDK can't read, a cache that can't be read or written, and usage reports that failed
+- Errors: the API or the CDN could not be reached after all attempts
+
+Flag values and evaluation results are not logged.
 
 **Example with Monolog:**
 
 ```php
-use Monolog\Logger;
 use Monolog\Handler\StreamHandler;
+use Monolog\Level;
+use Monolog\Logger;
+use Zenmanage\Config\ConfigBuilder;
+use Zenmanage\Zenmanage;
 
 $logger = new Logger('zenmanage');
-$logger->pushHandler(new StreamHandler('path/to/zenmanage.log', Logger::DEBUG));
+$logger->pushHandler(new StreamHandler('path/to/zenmanage.log', Level::Warning));
 
 $config = ConfigBuilder::create()
-    ->withLogger($logger)
+    ->withEnvironmentToken('srv_your_server_key')
     ->build();
+
+$zenmanage = new Zenmanage($config, $logger);
 ```
 
 ## Error Handling in Production

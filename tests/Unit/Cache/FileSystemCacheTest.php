@@ -27,6 +27,7 @@ final class FileSystemCacheTest extends TestCase
         Clock::restart();
         Files::$renameFails = false;
         Files::$diskIsFull = false;
+        Files::$createdByAnotherProcess = null;
         array_map('unlink', $this->files());
         rmdir($this->directory);
     }
@@ -147,6 +148,61 @@ final class FileSystemCacheTest extends TestCase
 
         $this->assertSame('old', $this->cache->get('key'));
         $this->assertCount(1, $this->files(), 'a temporary file was left behind');
+    }
+
+    public function testAnotherProcessCanCreateTheDirectoryFirst(): void
+    {
+        $directory = "{$this->directory}/cache";
+        Files::$createdByAnotherProcess = $directory;
+
+        try {
+            $cache = new FileSystemCache($directory);
+            $cache->set('key', 'value');
+            $this->assertSame('value', $cache->get('key'));
+            $cache->clear();
+        } finally {
+            rmdir($directory);
+        }
+    }
+
+    public function testAnotherProcessCanCreateADirectoryAboveItFirst(): void
+    {
+        $parent = "{$this->directory}/parent";
+        Files::$createdByAnotherProcess = $parent;
+
+        try {
+            new FileSystemCache("{$parent}/cache");
+            $this->assertDirectoryExists("{$parent}/cache");
+            rmdir("{$parent}/cache");
+        } finally {
+            rmdir($parent);
+        }
+    }
+
+    public function testAnErrorHandlerThatThrowsDoesNotStopItFromTryingAgain(): void
+    {
+        $directory = "{$this->directory}/cache";
+        Files::$createdByAnotherProcess = $directory;
+        set_error_handler(static fn (int $level, string $message) => throw new \ErrorException($message, 0, $level));
+
+        try {
+            new FileSystemCache($directory);
+            $this->assertDirectoryExists($directory);
+        } finally {
+            restore_error_handler();
+            rmdir($directory);
+        }
+    }
+
+    public function testSaysWhenItCannotCreateTheDirectory(): void
+    {
+        $this->cache->set('key', 'value');
+        $file = $this->files()[0];
+
+        $this->expectException(CacheException::class);
+        $this->expectExceptionMessage("Failed to create cache directory: {$file}/cache");
+
+        new FileSystemCache("{$file}/cache");
     }
 
     public function testClearRemovesEverythingItWrote(): void
