@@ -2,7 +2,7 @@
 
 This guide covers notable changes between releases.
 
-## From 5.5.0 or earlier to the next release
+## From 5.5.0 or earlier to 5.6.0
 
 Most apps need no change. Read on if you pass your own `CacheInterface` to `FlagManager`, or if you count on a copy of a flag manager to keep its values.
 
