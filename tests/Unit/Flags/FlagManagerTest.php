@@ -92,6 +92,36 @@ final class FlagManagerTest extends TestCase
     }
 
     /**
+     * The rules in the cache are read once. No earlier load failed, so there is no wait beside them.
+     */
+    private function expectCacheRead(string|false|null $rules): void
+    {
+        $this->expectOnce($this->cache, 'get')->with('zenmanage_rules_v3')->andReturn($rules);
+        $this->expectOnce($this->cache, 'get')->with('zenmanage_rules_wait')->andReturnNull();
+    }
+
+    /**
+     * The API has answered. The rules are saved, unless the cache has newer ones by then.
+     */
+    private function expectSavedRules(): void
+    {
+        $this->expectOnce($this->cache, 'get')->with('zenmanage_rules_v3')->andReturnNull();
+        $this->expectOnce($this->cache, 'set')->with('zenmanage_rules_v3', Mockery::type('string'), 3600 + 30 * 24 * 3600);
+    }
+
+    /**
+     * The API is asked and fails. The cache is read again then, since another process may have saved rules in the
+     * meantime, and gets the wait.
+     */
+    private function expectFailedLoad(): void
+    {
+        $this->expectCacheRead(null);
+        $this->expectOnce($this->apiClient, 'getRules')->andThrow(new \RuntimeException('API unavailable'));
+        $this->expectOnce($this->cache, 'get')->with('zenmanage_rules_v3')->andReturnNull();
+        $this->expectOnce($this->cache, 'set')->with('zenmanage_rules_wait', Mockery::type('string'), 3600 + 30 * 24 * 3600);
+    }
+
+    /**
      * @return \Mockery\Expectation
      */
     private function expectNever(Mockery\MockInterface $mock, string $method)
@@ -124,7 +154,7 @@ final class FlagManagerTest extends TestCase
     {
         $data = $this->loadFixture();
 
-        $this->expectOnce($this->cache, 'get')->andReturn(json_encode($data));
+        $this->expectCacheRead(json_encode($data));
         $this->apiClient->shouldNotReceive('getRules');
         $this->expectNever($this->cache, 'set');
 
@@ -139,9 +169,7 @@ final class FlagManagerTest extends TestCase
 
     public function testAllFallsBackToDefaultsWhenRuleLoadingFails(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
-        $this->expectOnce($this->apiClient, 'getRules')->andThrow(new \RuntimeException('API unavailable'));
-        $this->expectNever($this->cache, 'set');
+        $this->expectFailedLoad();
 
         $defaults = DefaultsCollection::fromArray([
             'flag-a' => true,
@@ -199,7 +227,7 @@ final class FlagManagerTest extends TestCase
             'flags' => array_map(fn (string $key) => $this->flagArray(['key' => $key]), $keys),
         ];
 
-        $this->expectOnce($this->cache, 'get')->andReturn(json_encode($data));
+        $this->expectCacheRead(json_encode($data));
         $this->apiClient->shouldNotReceive('getRules');
         $this->expectNever($this->cache, 'set');
 
@@ -215,9 +243,9 @@ final class FlagManagerTest extends TestCase
 
     public function testAllMergesDefaultsForKeysMissingFromLoadedFlags(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
+        $this->expectCacheRead(null);
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponse());
-        $this->expectOnce($this->cache, 'set');
+        $this->expectSavedRules();
 
         $this->expectOnce($this->ruleEngine, 'evaluate')->andReturn(['boolean' => true]);
 
@@ -244,9 +272,9 @@ final class FlagManagerTest extends TestCase
 
     public function testSingleUsesApiWhenCacheMissingAndReportsUsage(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
+        $this->expectCacheRead(null);
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponse());
-        $this->expectOnce($this->cache, 'set');
+        $this->expectSavedRules();
 
         $context = Context::single('user', 'user-123');
         $this->expectOnce($this->apiClient, 'reportUsage')->with('test-feature', $context, null);
@@ -262,9 +290,9 @@ final class FlagManagerTest extends TestCase
 
     public function testSingleReportsNullDefaultWhenFlagIsFoundAndNoDefaultProvided(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
+        $this->expectCacheRead(null);
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponse());
-        $this->expectOnce($this->cache, 'set');
+        $this->expectSavedRules();
 
         $this->expectOnce($this->apiClient, 'reportUsage')->with('test-feature', null, null);
 
@@ -278,9 +306,9 @@ final class FlagManagerTest extends TestCase
 
     public function testSingleReportsInlineDefaultWhenFlagIsFound(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
+        $this->expectCacheRead(null);
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponse());
-        $this->expectOnce($this->cache, 'set');
+        $this->expectSavedRules();
 
         $this->expectOnce($this->apiClient, 'reportUsage')->with('test-feature', null, false);
 
@@ -294,9 +322,9 @@ final class FlagManagerTest extends TestCase
 
     public function testSingleReportsCollectionDefaultWhenFlagIsFound(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
+        $this->expectCacheRead(null);
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponse());
-        $this->expectOnce($this->cache, 'set');
+        $this->expectSavedRules();
 
         $this->expectOnce($this->apiClient, 'reportUsage')->with('test-feature', null, false);
 
@@ -312,9 +340,9 @@ final class FlagManagerTest extends TestCase
 
     public function testSingleThrowsWhenFlagMissingAndNoDefaults(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
+        $this->expectCacheRead(null);
         $this->expectOnce($this->apiClient, 'getRules')->andReturn(new RulesResponse('v1', []));
-        $this->expectOnce($this->cache, 'set');
+        $this->expectSavedRules();
         $this->expectNever($this->apiClient, 'reportUsage');
 
         $manager = $this->createManager();
@@ -325,9 +353,7 @@ final class FlagManagerTest extends TestCase
 
     public function testSingleFallsBackToCollectionDefaultWhenRuleLoadingFails(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
-        $this->expectOnce($this->apiClient, 'getRules')->andThrow(new \RuntimeException('API unavailable'));
-        $this->expectNever($this->cache, 'set');
+        $this->expectFailedLoad();
 
         $this->expectOnce($this->apiClient, 'reportUsage')->with('test-feature', null, 'collection-default');
 
@@ -341,9 +367,7 @@ final class FlagManagerTest extends TestCase
 
     public function testSingleThrowsWhenRuleLoadingFailsAndNoDefaults(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
-        $this->expectOnce($this->apiClient, 'getRules')->andThrow(new \RuntimeException('API unavailable'));
-        $this->expectNever($this->cache, 'set');
+        $this->expectFailedLoad();
         $this->expectNever($this->apiClient, 'reportUsage');
 
         $manager = $this->createManager();
@@ -354,9 +378,8 @@ final class FlagManagerTest extends TestCase
 
     public function testRefreshRulesReloadsFromApi(): void
     {
-        $this->expectNever($this->cache, 'get');
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponse());
-        $this->expectOnce($this->cache, 'set');
+        $this->expectSavedRules();
 
         $this->expectOnce($this->ruleEngine, 'evaluate')->andReturn(['boolean' => false]);
 
@@ -369,12 +392,13 @@ final class FlagManagerTest extends TestCase
         $this->assertFalse($flags[0]->asBool());
     }
 
-    public function testCloneDoesNotSeeParentRefresh(): void
+    public function testCloneSeesParentRefresh(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
+        $this->expectCacheRead(null);
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponseWithBoolean(true));
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponseWithBoolean(false));
-        $this->cache->shouldReceive('set');
+        $this->expectSavedRules();
+        $this->expectSavedRules();
         $this->apiClient->shouldReceive('reportUsage');
 
         /** @var \Mockery\Expectation $evaluateExpectation */
@@ -386,20 +410,21 @@ final class FlagManagerTest extends TestCase
         $manager = $this->createManager();
         $clone = $manager->withContext(Context::single('user', 'user-123'));
 
-        // Force the clone's own snapshot to load before the parent refreshes.
+        // The clone loads the rules before the parent refreshes them.
         $this->assertTrue($clone->single('test-feature')->asBool());
 
         $manager->refreshRules();
 
-        $this->assertTrue($clone->single('test-feature')->asBool());
+        $this->assertFalse($clone->single('test-feature')->asBool());
     }
 
-    public function testParentDoesNotSeeCloneRefresh(): void
+    public function testParentSeesCloneRefresh(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn(null);
+        $this->expectCacheRead(null);
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponseWithBoolean(true));
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponseWithBoolean(false));
-        $this->cache->shouldReceive('set');
+        $this->expectSavedRules();
+        $this->expectSavedRules();
         $this->apiClient->shouldReceive('reportUsage');
 
         /** @var \Mockery\Expectation $evaluateExpectation */
@@ -411,19 +436,19 @@ final class FlagManagerTest extends TestCase
         $manager = $this->createManager();
         $clone = $manager->withContext(Context::single('user', 'user-123'));
 
-        // Force the parent's own snapshot to load before the clone refreshes.
+        // The parent loads the rules before the clone refreshes them.
         $this->assertTrue($manager->single('test-feature')->asBool());
 
         $clone->refreshRules();
 
-        $this->assertTrue($manager->single('test-feature')->asBool());
+        $this->assertFalse($manager->single('test-feature')->asBool());
     }
 
     public function testInvalidCachedJsonFallsBackToApi(): void
     {
-        $this->expectOnce($this->cache, 'get')->andReturn('{invalid json');
+        $this->expectCacheRead('{invalid json');
         $this->expectOnce($this->apiClient, 'getRules')->andReturn($this->fixtureResponse());
-        $this->expectOnce($this->cache, 'set');
+        $this->expectSavedRules();
 
         $this->expectOnce($this->ruleEngine, 'evaluate')->andReturn(['boolean' => true]);
 

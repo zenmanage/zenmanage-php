@@ -70,9 +70,20 @@ final class FileSystemCache implements CacheInterface
             throw new CacheException("Failed to encode cache data for key: {$key}");
         }
 
-        $result = @file_put_contents($filePath, $content, LOCK_EX);
+        // Written next to the file and then renamed, so that a process that reads at the same moment gets the old value
+        // or the new one, never half of it, and a full disk doesn't cost the old one.
+        $newPath = $this->cacheDirectory . '/' . md5($key) . '.' . bin2hex(random_bytes(6)) . self::FILE_EXTENSION;
+        $this->copyAccess($filePath, $newPath);
+        $isWritten = @file_put_contents($newPath, $content) === strlen($content);
 
-        if ($result === false) {
+        if ($isWritten === true && @rename($newPath, $filePath) === true) {
+            return;
+        }
+
+        @unlink($newPath);
+
+        // Windows doesn't replace a file that another process has open, so it is written in place.
+        if ($isWritten === false || @file_put_contents($filePath, $content, LOCK_EX) === false) {
             throw new CacheException("Failed to write cache file: {$filePath}");
         }
     }
@@ -102,6 +113,24 @@ final class FileSystemCache implements CacheInterface
         foreach ($files as $file) {
             @unlink($file);
         }
+    }
+
+    /**
+     * Make an empty file that the same users can read and write as this one, as far as this process may do that. A site
+     * and its command line can run as different users.
+     */
+    private function copyAccess(string $filePath, string $newPath): void
+    {
+        clearstatcache(true, $filePath);
+        $file = @stat($filePath);
+
+        if ($file === false || @touch($newPath) === false) {
+            return;
+        }
+
+        @chown($newPath, $file['uid']);
+        @chgrp($newPath, $file['gid']);
+        @chmod($newPath, $file['mode'] & 0777);
     }
 
     private function getFilePath(string $key): string
