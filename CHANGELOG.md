@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.6.0] - 2026-12-28
+
 ### Changed
 - The rules are loaded again after the cache TTL, which is an hour unless you set it. Before, a flag manager that had loaded its rules kept them until you called `refreshRules()` or the process ended, so queue workers, daemons and Octane apps never got new ones by themselves. PHP-FPM requests see no difference. With a TTL of 0, rules in memory still never expire. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
 - Copies share the rules. A flag manager and every copy made from it with `withContext()` or `withDefaults()` now have one set of rules, so a refresh or reload by one of them reaches all of them, also copies made before. Before, a copy kept the rules it was made with, and a copy made before the first load loaded its own. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
