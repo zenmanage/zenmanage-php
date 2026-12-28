@@ -110,22 +110,62 @@ final class SavedRulesTest extends RuleLoadingTestCase
         $this->assertAsked(1);
     }
 
-    /** Two processes can save at once, and the one that asked first can be the last to save. */
-    public function testOlderRulesThatWereSavedLastAreUsedForOneTtlAtMost(): void
+    /** Two processes can load at once, and the one that asked first can be the last to get its answer. */
+    #[DataProvider('lastingCaches')]
+    public function testAnOlderAnswerDoesNotReplaceNewerSavedRules(string $backend): void
     {
-        $cache = new InMemoryCache();
-        $slow = $this->manager($cache);
+        $cache = $this->lastingCache($backend);
+        $slow = $this->manager($cache());
         $this->api->during = function () use ($cache): void {
             $this->api->during = null;
             Clock::advance(20);
-            self::assertColor('2', $this->manager($cache));
+            $this->manager($cache())->refreshRules();
             Clock::advance(5);
         };
+
+        // The slow process has seen the newer rules by then, so it uses them too.
+        self::assertColor('2', $slow);
+        self::assertColor('2', $this->manager($cache()));
+        $this->assertAsked(2);
+
+        // Their TTL counts from when they were asked for, for both.
+        Clock::advance(self::HOUR - 6);
+        self::assertColor('2', [$slow, $this->manager($cache())]);
+        Clock::advance(2);
+        self::assertColor('3', [$slow, $this->manager($cache())]);
+        $this->assertNoProblem();
+    }
+
+    /** The same for a refresh: it succeeds, with the rules of the process that asked after it. */
+    public function testAnOlderRefreshDoesNotReplaceNewerSavedRules(): void
+    {
+        $cache = new InMemoryCache();
+        $slow = $this->manager($cache);
         self::assertColor('1', $slow);
+        $this->api->during = function () use ($cache): void {
+            $this->api->during = null;
+            Clock::advance(1);
+            $this->manager($cache)->refreshRules();
+        };
+        $slow->refreshRules();
+        $this->assertAsked(3);
+        self::assertColor('3', [$slow, $this->manager($cache)]);
+        $this->assertNoProblem();
+    }
+
+    /** A cache has no lock, so an older answer can still be saved in the moment between that check and the save. */
+    public function testOlderRulesThatWereSavedLastAreUsedForOneTtlAtMost(): void
+    {
+        $cache = new InMemoryCache();
+        self::assertColor('1', $this->manager($cache));
+        $older = self::entry($cache, self::RULES_KEY);
+        Clock::advance(20);
+        $this->manager($cache)->refreshRules();
+        self::store($cache, self::RULES_KEY, $older);
         self::assertColor('1', $this->manager($cache));
 
         // Their TTL counts from when the slow process asked for them.
-        Clock::advance(self::HOUR - 26);
+        Clock::advance(self::HOUR - 21);
         self::assertColor('1', $this->manager($cache));
         Clock::advance(2);
         self::assertColor('3', $this->manager($cache));

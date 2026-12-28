@@ -231,6 +231,11 @@ final class RuleStore
         $this->answered = $number;
         $this->useRules($rules, $this->lifetime);
 
+        // A process that asked later can have saved its rules already. Those are newer, so they stay.
+        if ($this->cacheFailed === false && $this->useSavedRules() === true) {
+            return null;
+        }
+
         // Only what this release can use is saved, with the marker beside the flags it belongs to.
         $entry = [
             'version' => $response->getVersion(),
@@ -299,8 +304,13 @@ final class RuleStore
             return false;
         }
 
-        // A time that makes no sense counts as long ago.
+        // A time that makes no sense counts as long ago. Two servers can differ by a little, but a time further ahead means
+        // that a clock was set back, and the rules could seem new for years.
         $askedAt = isset($entry[self::ASKED_AT]) === true ? self::time($entry[self::ASKED_AT]) ?? 0.0 : null;
+
+        if ($askedAt !== null && $askedAt > microtime(true) + $this->wait) {
+            $askedAt = 0.0;
+        }
 
         if ($this->rules !== null && ($askedAt ?? 0.0) <= ($this->rules->askedAt ?? 0.0)) {
             return false;
@@ -345,11 +355,7 @@ final class RuleStore
             return $this->lifetime;
         }
 
-        $age = microtime(true) - $askedAt;
-
-        // Two servers can differ by a little. More than that means that a clock was set back, and the rules could seem
-        // new for years.
-        return $age < -$this->wait ? 0.0 : $this->cacheTtl - max(0.0, $age);
+        return $this->cacheTtl - max(0.0, microtime(true) - $askedAt);
     }
 
     /**

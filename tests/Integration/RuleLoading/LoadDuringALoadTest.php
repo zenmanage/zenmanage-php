@@ -51,7 +51,7 @@ final class LoadDuringALoadTest extends RuleLoadingTestCase
 
         self::assertColor('1', $manager);
         $this->assertAsked(1);
-        $this->assertSame(['default', 'default', '1'], $this->served(), 'at two reads, and at the write after the load');
+        $this->assertSame(['default', 'default', '1', '1'], $this->served(), 'at two reads, and at the read and the write after the load');
 
         // Also when it is read for rules of another process, during a wait without rules.
         $this->api->fail();

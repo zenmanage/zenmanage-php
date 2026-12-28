@@ -1202,7 +1202,7 @@ final class FlagManagerRolloutTest extends TestCase
 
         /** @var \Mockery\Expectation $cacheGet2 */
         $cacheGet2 = $this->cache->shouldReceive('get');
-        $cacheGet2->with('zenmanage_rules_v3')->once()->andReturn($stalePayload);
+        $cacheGet2->with('zenmanage_rules_v3')->twice()->andReturn($stalePayload);
         /** @var \Mockery\Expectation $cacheGetWait */
         $cacheGetWait = $this->cache->shouldReceive('get');
         $cacheGetWait->with('zenmanage_rules_wait')->once()->andReturnNull();
