@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A slow load no longer puts older rules back in the cache after another request has saved newer ones. Before, a load that was still running when a webhook called `refreshRules()` could save the old rules over the new ones, and later requests got them for up to the cache TTL. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
 - A request that reads the `filesystem` cache while another one writes it no longer gets half a file. A full disk no longer costs the value that was there. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
 - A logger or cache that evaluates a flag while the rules are being loaded no longer makes the SDK load them again without end. It gets the old rules, or your defaults. ([ZEN-1760](https://linear.app/zenmanage/issue/ZEN-1760))
+- A request no longer fails with `Failed to create cache directory` when another process creates the `filesystem` cache's directory at the same moment. ([ZEN-2787](https://linear.app/zenmanage/issue/ZEN-2787))
 
 ## [5.5.0] - 2026-12-20
 

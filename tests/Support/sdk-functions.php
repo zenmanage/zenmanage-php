@@ -40,6 +40,18 @@ namespace Zenmanage\Cache {
         return Files::$renameFails === false && \rename($from, $to);
     }
 
+    function mkdir(string $directory, int $permissions = 0777, bool $recursive = false): bool
+    {
+        if (Files::$createdByAnotherProcess !== null) {
+            \mkdir(Files::$createdByAnotherProcess);
+            Files::$createdByAnotherProcess = null;
+
+            return false;
+        }
+
+        return \mkdir($directory, $permissions, $recursive);
+    }
+
     function file_put_contents(string $file, string $content, int $flags = 0): int|false
     {
         clearstatcache();
