@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Zenmanage\Tests\Unit\Config;
 
 use PHPUnit\Framework\TestCase;
+use Zenmanage\Cache\InMemoryCache;
+use Zenmanage\Config\Config;
 use Zenmanage\Config\ConfigBuilder;
 use Zenmanage\Exception\ConfigurationException;
 
@@ -191,5 +193,30 @@ final class ConfigBuilderTest extends TestCase
         ConfigBuilder::create()
             ->withEnvironmentToken('tok_legacy_test')
             ->build();
+    }
+
+    public function testWithCache(): void
+    {
+        $cache = new InMemoryCache();
+        $config = ConfigBuilder::create()->withEnvironmentToken('srv_test')->withCache($cache)->build();
+
+        $this->assertSame($cache, $config->getCache());
+        $this->assertNull(ConfigBuilder::create()->withEnvironmentToken('srv_test')->build()->getCache());
+    }
+
+    public function testACacheGoesBeforeTheCacheBackend(): void
+    {
+        $builder = ConfigBuilder::create()->withEnvironmentToken('srv_test')->withCache(new InMemoryCache());
+
+        $this->assertSame('filesystem', $builder->withCacheBackend('filesystem')->build()->getCacheBackend());
+        $this->assertSame('laravel', $builder->withCacheBackend('laravel')->build()->getCacheBackend());
+    }
+
+    public function testTheCacheIsTheLastArgumentOfConfig(): void
+    {
+        $config = new Config('srv_test', 60, 'memory', null, false, 'https://api.example.com', '1.0.0', 'agent', $cache = new InMemoryCache());
+
+        $this->assertSame('agent', $config->getClientAgent());
+        $this->assertSame($cache, $config->getCache());
     }
 }

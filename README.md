@@ -572,6 +572,57 @@ $config = ConfigBuilder::create()
 - Background jobs (avoid repeated API calls)
 - CLI tools (faster execution)
 
+### Shared Cache (Redis)
+
+Keep the rules in a Redis, so that all your servers share them and only one of them has to ask the API. `Psr16CacheAdapter` takes any [PSR-16](https://www.php-fig.org/psr/psr-16/) cache, so use the one your app already has. Here it is Symfony's, with the phpredis extension (6.0 or later):
+
+```bash
+composer require symfony/cache
+```
+
+```php
+use Symfony\Component\Cache\Adapter\RedisAdapter;
+use Symfony\Component\Cache\Psr16Cache;
+use Zenmanage\Cache\Psr16CacheAdapter;
+use Zenmanage\Config\ConfigBuilder;
+use Zenmanage\Zenmanage;
+
+$redis = new \Redis([
+    'host' => '127.0.0.1',
+    'port' => 6379,
+    'connectTimeout' => 1.0, // seconds
+    'readTimeout' => 1.0,
+]);
+
+$config = ConfigBuilder::create()
+    ->withEnvironmentToken('srv_your_server_key')
+    ->withCache(new Psr16CacheAdapter(new Psr16Cache(new RedisAdapter($redis))))
+    ->withCacheTtl(300)
+    ->build();
+
+$zenmanage = new Zenmanage($config);
+```
+
+With [Predis](https://github.com/predis/predis), only the connection is different:
+
+```php
+$redis = new \Predis\Client([
+    'host' => '127.0.0.1',
+    'port' => 6379,
+    'timeout' => 1.0, // seconds
+    'read_write_timeout' => 1.0,
+]);
+```
+
+**Set both time limits.** PSR-16 has none, so the SDK can't stop waiting for a Redis that doesn't answer. The connection has to. One load of the rules makes up to four cache calls, so such a Redis can delay it by four times the limit.
+
+- **Redis is down:** flags still work. The SDK logs a warning and asks the API. Connect the way the examples do, on the first command. A connection that you open yourself can throw in your own code.
+- **Several environments** can share a Redis. Each has [keys of its own](#custom-caches).
+- **A refresh on one server** reaches the others when their cache TTL ends, because a process keeps the rules it has in memory until then. Under PHP-FPM that is the next request. For faster updates in long-running processes, set a shorter TTL. With a shared cache it mostly costs cache reads.
+- **A failed load on one server** holds all servers of that environment back from asking the API for up to 30 seconds. They go on with the saved rules.
+- **To remove the rules** from outside your app, delete the keys. `clear()` on the adapter deletes only the entries that this object has read or written, never your app's own.
+- **Your own key prefix** goes in the second argument, as in `new Psr16CacheAdapter($store, 'shop_')`. PSR-16 doesn't allow `{}()/\@:` in a key.
+
 ### Cache Duration
 
 Control how long rules are cached:
@@ -617,14 +668,33 @@ This always asks the API. It throws if the API can't be reached, and your flags 
 - Each failed load logs one warning that gives the reason, and says if the old rules or your defaults are served. Each of its attempts also logs `Failed to fetch rules`.
 - A new request or process uses the rules in your cache, also if they are older than the cache TTL. The API is still asked first.
 
-Under PHP-FPM a request starts with nothing in memory. The old rules and the 30 seconds last from one request to the next only with a cache that does too, such as `filesystem`. With the default `memory` cache, every request in an outage asks the API, waits for it and serves your defaults.
+Under PHP-FPM a request starts with nothing in memory. The old rules and the 30 seconds last from one request to the next only with a cache that does too, such as `filesystem` or a [shared cache](#shared-cache-redis). With the default `memory` cache, every request in an outage asks the API, waits for it and serves your defaults.
 
 ### Custom Caches
 
-You can pass your own `CacheInterface` to `FlagManager`. The SDK uses two keys:
+Pass any PSR-16 cache with `Psr16CacheAdapter`, as in [Shared Cache (Redis)](#shared-cache-redis), or write your own `Zenmanage\Cache\CacheInterface`:
 
-- `zenmanage_rules_v3` holds the rules, with the time the API was asked for them in `zenmanage_asked_at`. An entry without that field, such as a file you put there yourself, counts as new. Version 5.5.0 used `zenmanage_rules_v2`, and those before it `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once.
-- `zenmanage_rules_wait` is written after a failed load, and says until when no evaluation asks the API.
+```php
+$config = ConfigBuilder::create()
+    ->withEnvironmentToken('srv_your_server_key')
+    ->withCache(new YourCache())
+    ->build();
+```
+
+It replaces the cache backend and directory. The SDK uses two keys for each environment:
+
+- `zenmanage_php_rules_v1_<hash>` holds the rules, with the time the API was asked for them in `zenmanage_asked_at`. An entry without that field, such as a file you put there yourself, counts as new.
+- `zenmanage_php_rules_wait_v1_<hash>` is written after a failed load, and says until when no evaluation asks the API.
+
+`<hash>` is the first 16 characters of the SHA-256 of `<API endpoint without trailing slashes>|<environment token>`, in lowercase hex. The keys are the same for every cache. To find yours:
+
+```bash
+php -r 'echo substr(hash("sha256", "https://api.zenmanage.com|" . getenv("ZENMANAGE_ENVIRONMENT_TOKEN")), 0, 16), PHP_EOL;'
+```
+
+If you build a `FlagManager` with your own `ApiClientInterface`, the SDK doesn't know the environment, and the keys have no `_<hash>`. Give each environment a cache or a key prefix of its own then.
+
+Releases up to 5.6.0 used `zenmanage_rules_v3` and `zenmanage_rules_wait`, or older keys. The SDK doesn't read them or delete them, so the first load after upgrading asks the API.
 
 Both get a `$ttl` of 30 days longer than the cache TTL, so the rules are still there in an outage. Your cache doesn't have to check how old they are. **Memcached reads a lifetime of more than 30 days as a date**, and the entry is gone at once. If you call the `Memcached` extension yourself, pass `time() + $ttl` instead of `$ttl`. The Laravel and Symfony cache stores already do.
 

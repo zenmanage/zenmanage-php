@@ -6,6 +6,7 @@ namespace Zenmanage\Flags;
 
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Zenmanage\Api\ApiClient;
 use Zenmanage\Api\ApiClientInterface;
 use Zenmanage\Cache\CacheInterface;
 use Zenmanage\Exception\EvaluationException;
@@ -36,7 +37,9 @@ final class FlagManager implements FlagManagerInterface
     ) {
         $this->context = new Context('anonymous');
         $this->defaults = new DefaultsCollection();
-        $this->rules = new RuleStore($apiClient, $cache, $cacheTtl, $logger);
+        // An app's own API client doesn't say which environment it is for
+        $environmentHash = $apiClient instanceof ApiClient ? $apiClient->environmentHash() : null;
+        $this->rules = new RuleStore($apiClient, $cache, $cacheTtl, $logger, $environmentHash);
     }
 
     public function all(): array

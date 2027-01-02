@@ -29,6 +29,7 @@ final class ApiClient implements ApiClientInterface
     private const USAGE_TIMEOUT_SECONDS = 5.0;
     private const MAX_QUEUED_USAGE_REPORTS = 1000;
     private const DEFAULT_SDK_VERSION = '5.6.0';
+    private const ENVIRONMENT_HASH_LENGTH = 16;
     private const PHP_CLIENT_AGENT = 'zenmanage-php';
     private const LARAVEL_CLIENT_AGENT = 'zenmanage-laravel';
 
@@ -61,6 +62,18 @@ final class ApiClient implements ApiClientInterface
                 'X-ZEN-CLIENT-AGENT' => $this->clientAgent . '/' . $this->sdkVersion,
             ],
         ]);
+    }
+
+    /**
+     * Tells environments apart in a cache they share, without giving away the token. Every SDK makes it the same way.
+     *
+     * @internal
+     */
+    public function environmentHash(): string
+    {
+        $environment = rtrim($this->apiEndpoint, '/') . '|' . $this->environmentToken;
+
+        return substr(hash('sha256', $environment), 0, self::ENVIRONMENT_HASH_LENGTH);
     }
 
     /**

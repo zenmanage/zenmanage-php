@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Servers can share the rules in a Redis, or in any other PSR-16 cache.** Wrap the store in the new `Zenmanage\Cache\Psr16CacheAdapter` and pass it to `ConfigBuilder::withCache()`, or to `Config` as its last argument, `cache`. `withCache()` takes any `Zenmanage\Cache\CacheInterface`, so a custom cache no longer needs a `FlagManager` of your own. The only new dependency is `psr/simple-cache`, which has interfaces and no code. Set a time limit on the Redis connection, because PSR-16 has none. See [Shared Cache (Redis)](README.md#shared-cache-redis). ([ZEN-1061](https://linear.app/zenmanage/issue/ZEN-1061))
+
 ### Changed
+- The rules are cached under new keys, `zenmanage_php_rules_v1_<hash>` and `zenmanage_php_rules_wait_v1_<hash>`, in every cache. The hash stands for the API endpoint and the environment token, so environments that share a cache no longer read each other's rules. The first load after upgrading asks the API, and rules saved by an older version aren't used in an outage. The old entries are left alone. A custom cache needs no change unless it names the old keys. See [UPGRADING.md](UPGRADING.md). ([ZEN-1061](https://linear.app/zenmanage/issue/ZEN-1061))
 - **A flag from `all()` now reports usage the first time its value is read.** Before, flags read through `all()` were never reported, so an app that loads every flag at start looked as if it used none. The report is the one `single()` sends, with the context and defaults the manager had when you called `all()`. It is sent once per returned flag, clones included, and only if usage reporting is on. Like every report it is queued, so a read never waits for the API. Calling `all()`, reading a flag's key, name, type or target, `json_encode()` and `serialize()` report nothing. Code that reads the value of every flag now marks every flag as used. ([ZEN-1075](https://linear.app/zenmanage/issue/ZEN-1075))
 
 ### Fixed

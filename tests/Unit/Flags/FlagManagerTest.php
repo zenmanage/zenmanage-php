@@ -96,8 +96,8 @@ final class FlagManagerTest extends TestCase
      */
     private function expectCacheRead(string|false|null $rules): void
     {
-        $this->expectOnce($this->cache, 'get')->with('zenmanage_rules_v3')->andReturn($rules);
-        $this->expectOnce($this->cache, 'get')->with('zenmanage_rules_wait')->andReturnNull();
+        $this->expectOnce($this->cache, 'get')->with('zenmanage_php_rules_v1')->andReturn($rules);
+        $this->expectOnce($this->cache, 'get')->with('zenmanage_php_rules_wait_v1')->andReturnNull();
     }
 
     /**
@@ -105,8 +105,8 @@ final class FlagManagerTest extends TestCase
      */
     private function expectSavedRules(): void
     {
-        $this->expectOnce($this->cache, 'get')->with('zenmanage_rules_v3')->andReturnNull();
-        $this->expectOnce($this->cache, 'set')->with('zenmanage_rules_v3', Mockery::type('string'), 3600 + 30 * 24 * 3600);
+        $this->expectOnce($this->cache, 'get')->with('zenmanage_php_rules_v1')->andReturnNull();
+        $this->expectOnce($this->cache, 'set')->with('zenmanage_php_rules_v1', Mockery::type('string'), 3600 + 30 * 24 * 3600);
     }
 
     /**
@@ -117,8 +117,8 @@ final class FlagManagerTest extends TestCase
     {
         $this->expectCacheRead(null);
         $this->expectOnce($this->apiClient, 'getRules')->andThrow(new \RuntimeException('API unavailable'));
-        $this->expectOnce($this->cache, 'get')->with('zenmanage_rules_v3')->andReturnNull();
-        $this->expectOnce($this->cache, 'set')->with('zenmanage_rules_wait', Mockery::type('string'), 3600 + 30 * 24 * 3600);
+        $this->expectOnce($this->cache, 'get')->with('zenmanage_php_rules_v1')->andReturnNull();
+        $this->expectOnce($this->cache, 'set')->with('zenmanage_php_rules_wait_v1', Mockery::type('string'), 3600 + 30 * 24 * 3600);
     }
 
     /**

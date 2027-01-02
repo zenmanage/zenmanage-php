@@ -31,8 +31,8 @@ final class Zenmanage
     ) {
         $logger = $logger ?? new NullLogger();
 
-        // Create cache instance
-        $cache = $this->createCache($config);
+        // The app's own cache, or one of the configured backend
+        $cache = $config->getCache() ?? $this->createCache($config);
 
         // Create API client
         $apiClient = new ApiClient(

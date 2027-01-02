@@ -14,7 +14,7 @@ final class FaultyCache implements CacheInterface
     /** Runs before each operation, with its name and the key. */
     public ?Closure $before = null;
 
-    /** @var list<string> each operation with its key, such as `get zenmanage_rules_v3` */
+    /** @var list<string> each operation with its key, such as `get zenmanage_php_rules_v1` */
     public array $calls = [];
 
     /** @var array<string, int|null> the last lifetime given for each key */

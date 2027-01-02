@@ -30,8 +30,8 @@ abstract class RuleLoadingTestCase extends TestCase
     protected const HOUR = 3600;
     protected const DAY = 24 * self::HOUR;
 
-    protected const RULES_KEY = 'zenmanage_rules_v3';
-    protected const WAIT_KEY = 'zenmanage_rules_wait';
+    protected const RULES_KEY = 'zenmanage_php_rules_v1';
+    protected const WAIT_KEY = 'zenmanage_php_rules_wait_v1';
 
     protected FakeApi $api;
 
