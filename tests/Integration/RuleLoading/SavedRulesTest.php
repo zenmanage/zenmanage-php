@@ -304,6 +304,51 @@ final class SavedRulesTest extends RuleLoadingTestCase
         $this->assertAsked(2);
     }
 
+    /**
+     * @return array<string, array{float, int, string, bool}>
+     */
+    public static function clocksThatWereSetBack(): array
+    {
+        return [
+            'a little, and the rules can be saved' => [-20, 1, '2', false],
+            'a little' => [-20, 1, '2', true],
+            'a little, before two refreshes' => [-20, 2, '3', true],
+            'hours' => [-2 * self::HOUR, 1, '2', true],
+            'hours, before two refreshes' => [-2 * self::HOUR, 2, '3', true],
+        ];
+    }
+
+    /** When saving the newer rules failed, the cache still has the old ones, and they say they are newer. */
+    #[DataProvider('clocksThatWereSetBack')]
+    public function testReplacedRulesDoNotComeBackWhenTheClockWasSetBack(float $change, int $refreshes, string $newest, bool $isFull): void
+    {
+        $cache = new FaultyCache();
+        $manager = $this->manager($cache);
+        self::assertColor('1', $manager);
+        Clock::setWallClock($change);
+
+        if ($isFull === true) {
+            $cache->failOn('set', 'delete');
+        }
+
+        for ($i = 0; $i < $refreshes; $i++) {
+            Clock::advance(1);
+
+            try {
+                $manager->refreshRules();
+                $this->assertFalse($isFull);
+            } catch (\RuntimeException) {
+                $this->assertTrue($isFull, 'a refresh says that the rules were not saved');
+            }
+        }
+
+        self::assertColor($newest, self::withCopies($manager));
+        $this->api->fail();
+        // By now the old ones don't say that they are from the future.
+        Clock::advance(2 * self::HOUR);
+        self::assertColor($newest, self::withCopies($manager));
+    }
+
     /** The clocks of two servers that share a cache are never quite the same. */
     public function testAnEntryFromAClockThatIsALittleAheadCountsAsNew(): void
     {

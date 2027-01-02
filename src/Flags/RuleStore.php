@@ -52,6 +52,12 @@ final class RuleStore
 
     private ?RuleSet $rules = null;
 
+    /**
+     * @var list<float> the times of rules that were replaced with ones that seem older, because the clock was set back.
+     *                  The cache can still have them, when saving what replaced them failed.
+     */
+    private array $replacedTimes = [];
+
     /** When evaluations load the rules again, on the monotonic clock. */
     private float $due = -INF;
 
@@ -229,6 +235,8 @@ final class RuleStore
         }
 
         $this->answered = $number;
+        $replaced = [...$this->replacedTimes, $this->rules->askedAt ?? 0.0];
+        $this->replacedTimes = array_values(array_filter($replaced, static fn (float $time): bool => $time > $askedAt));
         $this->useRules($rules, $this->lifetime);
 
         // A process that asked later can have saved its rules already. Those are newer, so they stay.
@@ -313,6 +321,11 @@ final class RuleStore
         }
 
         if ($this->rules !== null && ($askedAt ?? 0.0) <= ($this->rules->askedAt ?? 0.0)) {
+            return false;
+        }
+
+        // Rules that were replaced here are not newer, even if the clock was set back since.
+        if ($this->rules !== null && in_array($askedAt, $this->replacedTimes, true) === true) {
             return false;
         }
 
