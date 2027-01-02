@@ -47,6 +47,7 @@ Illustrates safe fallbacks when a flag is missing or unavailable.
 Configures cache behavior for flag rules.
 - Memory cache (default) with custom TTL via `withCacheTtl()`.
 - Filesystem cache via `withCacheBackend('filesystem')` and `withCacheDirectory()`.
+- Your own cache, such as a Redis, via `withCache()` and `Psr16CacheAdapter` (see the main README).
 - Null cache to disable caching via `withCacheBackend('null')`.
 - Environment-based configuration using `ConfigBuilder::fromEnvironment()` (supports `ZENMANAGE_ENVIRONMENT_TOKEN`, `ZENMANAGE_CACHE_BACKEND`, `ZENMANAGE_CACHE_TTL`, `ZENMANAGE_CACHE_DIR`).
 

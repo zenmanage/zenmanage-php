@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Zenmanage\Config;
 
+use Zenmanage\Cache\CacheInterface;
+
 /**
  * Fluent builder for creating Config objects.
  */
@@ -17,6 +19,7 @@ final class ConfigBuilder
     private string $apiEndpoint = 'https://api.zenmanage.com';
     private ?string $sdkVersion = null;
     private ?string $clientAgent = null;
+    private ?CacheInterface $cache = null;
 
     private function __construct()
     {
@@ -106,6 +109,16 @@ final class ConfigBuilder
         return $this;
     }
 
+    /**
+     * Use the app's own cache, such as a Psr16CacheAdapter. It goes before the cache backend and directory.
+     */
+    public function withCache(CacheInterface $cache): self
+    {
+        $this->cache = $cache;
+
+        return $this;
+    }
+
     public function withUsageReporting(bool $enabled): self
     {
         $this->enableUsageReporting = $enabled;
@@ -164,6 +177,7 @@ final class ConfigBuilder
             apiEndpoint: $this->apiEndpoint,
             sdkVersion: $this->sdkVersion,
             clientAgent: $this->clientAgent,
+            cache: $this->cache,
         );
     }
 }

@@ -24,18 +24,17 @@ use Zenmanage\Rules\IdentifierHash;
 final class RuleStore
 {
     /**
-     * Older releases have keys of their own, because an app that goes back to one must not get what this release saves.
-     * 5.5.0 (`zenmanage_rules_v2`) uses an entry however old it is, and never loads the rules again. Those before it
-     * (`zenmanage_rules`) compare digests of identifiers with raw ones. This release doesn't read their keys either, so
-     * the first load after an upgrade asks the API.
+     * The entry with the rules. The hash of the environment goes behind it, so environments can share a cache. Raise the
+     * version when older releases must not read what this one saves. The keys of releases before this format are not
+     * read, so the first load after an upgrade asks the API.
      */
-    private const RULES_KEY = 'zenmanage_rules_v3';
+    private const RULES_KEY = 'zenmanage_php_rules_v1';
 
     /** The field of the rules entry with the time the API was asked for them. */
     private const ASKED_AT = 'zenmanage_asked_at';
 
     /** The entry a failed load leaves for other processes. It is never deleted: newer rules outdate it. */
-    private const WAIT_KEY = 'zenmanage_rules_wait';
+    private const WAIT_KEY = 'zenmanage_php_rules_wait_v1';
 
     /** How long no evaluation asks for the rules after a load failed, or the TTL if that is shorter. */
     private const WAIT_SECONDS = 30;
@@ -90,12 +89,23 @@ final class RuleStore
 
     private readonly WarningLedger $warned;
 
+    private readonly string $rulesKey;
+
+    private readonly string $waitKey;
+
+    /**
+     * @param string|null $environmentHash tells environments apart in a shared cache, or null when it isn't known
+     */
     public function __construct(
         private readonly ApiClientInterface $apiClient,
         private readonly CacheInterface $cache,
         private readonly int $cacheTtl,
         private readonly LoggerInterface $logger,
+        ?string $environmentHash = null,
     ) {
+        $keyEnd = $environmentHash === null ? '' : "_{$environmentHash}";
+        $this->rulesKey = self::RULES_KEY . $keyEnd;
+        $this->waitKey = self::WAIT_KEY . $keyEnd;
         $this->lifetime = $cacheTtl > 0 ? (float) $cacheTtl : INF;
         $this->wait = min(self::WAIT_SECONDS, $this->lifetime);
         $this->warned = new WarningLedger();
@@ -260,7 +270,7 @@ final class RuleStore
             $entry['identifier_hash'] = $rules->identifierHash->jsonSerialize();
         }
 
-        $error = $this->save(self::RULES_KEY, $entry);
+        $error = $this->save($this->rulesKey, $entry);
 
         if ($error === null) {
             $this->entryTime = $askedAt;
@@ -282,7 +292,7 @@ final class RuleStore
 
         $this->error = $error;
         $this->due = self::now() + $this->wait;
-        $this->save(self::WAIT_KEY, [
+        $this->save($this->waitKey, [
             'until' => microtime(true) + $this->wait,
             'refresh_failed_at' => $this->refreshFailedAt,
             'error' => self::reason($error),
@@ -312,7 +322,7 @@ final class RuleStore
      */
     private function useSavedRules(): bool
     {
-        $entry = $this->read(self::RULES_KEY);
+        $entry = $this->read($this->rulesKey);
 
         if (is_array($entry['flags'] ?? null) === false) {
             return false;
@@ -385,7 +395,7 @@ final class RuleStore
      */
     private function readWait(): ?array
     {
-        $entry = $this->read(self::WAIT_KEY);
+        $entry = $this->read($this->waitKey);
         $now = microtime(true);
         $refreshFailedAt = self::time($entry['refresh_failed_at'] ?? null);
 

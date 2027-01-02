@@ -222,19 +222,24 @@ final class SavedRulesTest extends RuleLoadingTestCase
         ], self::entry($cache, self::WAIT_KEY));
     }
 
-    /** 5.5.0 uses what is under its key without ever loading it again. */
+    /** They may hold another environment's rules, or some that this release reads wrongly. */
     #[DataProvider('lastingCaches')]
     public function testTheKeysOfOlderReleasesAreNeitherReadNorWritten(string $backend): void
     {
         $open = $this->lastingCache($backend);
         $old = json_encode(FakeApi::file('old'), JSON_THROW_ON_ERROR);
-        $open()->set('zenmanage_rules', $old, self::HOUR);
-        $open()->set('zenmanage_rules_v2', $old, self::HOUR);
+        $oldKeys = ['zenmanage_rules', 'zenmanage_rules_v2', 'zenmanage_rules_v3', 'zenmanage_rules_wait'];
+
+        foreach ($oldKeys as $key) {
+            $open()->set($key, $old, self::HOUR);
+        }
 
         self::assertColor('1', $this->manager($open()));
         $this->manager($open())->refreshRules();
-        $this->assertSame($old, $open()->get('zenmanage_rules'));
-        $this->assertSame($old, $open()->get('zenmanage_rules_v2'));
+
+        foreach ($oldKeys as $key) {
+            $this->assertSame($old, $open()->get($key));
+        }
     }
 
     /** An app can put a rules file in the cache itself. */

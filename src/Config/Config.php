@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Zenmanage\Config;
 
+use Zenmanage\Cache\CacheInterface;
 use Zenmanage\Exception\ConfigurationException;
 
 /**
@@ -18,6 +19,9 @@ final class Config
     private const CLIENT_KEY_PREFIX = 'cli_';
     private const MOBILE_KEY_PREFIX = 'mob_';
 
+    /**
+     * @param CacheInterface|null $cache the app's own cache. With one, the cache backend and directory are not used.
+     */
     public function __construct(
         private readonly string $environmentToken,
         private readonly int $cacheTtl = self::DEFAULT_CACHE_TTL,
@@ -27,6 +31,7 @@ final class Config
         private readonly string $apiEndpoint = self::DEFAULT_API_ENDPOINT,
         private readonly ?string $sdkVersion = null,
         private readonly ?string $clientAgent = null,
+        private readonly ?CacheInterface $cache = null,
     ) {
         $this->validate();
     }
@@ -71,6 +76,14 @@ final class Config
         return $this->clientAgent;
     }
 
+    /**
+     * The app's own cache, or null when the SDK makes one of the cache backend.
+     */
+    public function getCache(): ?CacheInterface
+    {
+        return $this->cache;
+    }
+
     private function validate(): void
     {
         if (empty($this->environmentToken) === true) {
@@ -93,12 +106,8 @@ final class Config
             throw new ConfigurationException('Cache TTL must be non-negative');
         }
 
-        if (in_array($this->cacheBackend, ['memory', 'filesystem', 'null'], true) === false) {
-            throw new ConfigurationException('Invalid cache backend: ' . $this->cacheBackend);
-        }
-
-        if ($this->cacheBackend === 'filesystem' && empty($this->cacheDirectory) === true) {
-            throw new ConfigurationException('Cache directory is required for filesystem cache backend');
+        if ($this->cache === null) {
+            $this->validateCacheBackend();
         }
 
         if ($this->sdkVersion !== null && $this->sdkVersion === '') {
@@ -107,6 +116,17 @@ final class Config
 
         if ($this->clientAgent !== null && $this->clientAgent === '') {
             throw new ConfigurationException('Client agent cannot be an empty string');
+        }
+    }
+
+    private function validateCacheBackend(): void
+    {
+        if (in_array($this->cacheBackend, ['memory', 'filesystem', 'null'], true) === false) {
+            throw new ConfigurationException('Invalid cache backend: ' . $this->cacheBackend);
+        }
+
+        if ($this->cacheBackend === 'filesystem' && empty($this->cacheDirectory) === true) {
+            throw new ConfigurationException('Cache directory is required for filesystem cache backend');
         }
     }
 }

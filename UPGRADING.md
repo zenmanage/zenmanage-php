@@ -2,6 +2,25 @@
 
 This guide covers notable changes between releases.
 
+## From 5.6.0 or earlier to 5.7.0
+
+### The rules are cached under new keys
+
+Most apps need no change. Read on if your own code or a custom cache names the SDK's keys.
+
+| Before | Now |
+| --- | --- |
+| `zenmanage_rules_v3` | `zenmanage_php_rules_v1_<hash>` |
+| `zenmanage_rules_wait` | `zenmanage_php_rules_wait_v1_<hash>` |
+
+`<hash>` stands for the API endpoint and the environment token, so several environments can share one cache. See [Custom Caches](README.md#custom-caches) for how it is made.
+
+The first load after the upgrade asks the API. Rules that the old version saved are not used, also not in an outage, so don't upgrade while the API can't be reached. The old entries stay until they expire. In a cache directory they are two small files that you can delete.
+
+### You can pass a cache to the configuration
+
+`withCache()` takes your own cache, and `Psr16CacheAdapter` makes one of any PSR-16 store, such as a Redis. Building a `FlagManager` yourself still works. See [Shared Cache (Redis)](README.md#shared-cache-redis).
+
 ## From 5.5.0 or earlier to 5.6.0
 
 Most apps need no change. Read on if you pass your own `CacheInterface` to `FlagManager`, or if you count on a copy of a flag manager to keep its values.
@@ -23,7 +42,7 @@ Redis, APCu, databases, and the Laravel and Symfony cache stores take the longer
 
 ### A custom cache gets new keys
 
-The rules are stored under `zenmanage_rules_v3` instead of `zenmanage_rules_v2`, and there is a second entry, `zenmanage_rules_wait`. Change your cache only if it names the old key.
+The rules are stored under `zenmanage_rules_v3` instead of `zenmanage_rules_v2`, and there is a second entry, `zenmanage_rules_wait`. Change your cache only if it names the old key. Version 5.7.0 changes both keys again, see above.
 
 ### Copies no longer keep their own rules
 
