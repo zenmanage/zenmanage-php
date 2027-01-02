@@ -52,11 +52,14 @@ final class RuleStore
 
     private ?RuleSet $rules = null;
 
+    /** The time in the cache entry that was last read or saved, as it is there, or null when it had none. */
+    private ?float $entryTime = null;
+
     /**
-     * @var list<float> the times of rules that were replaced with ones that seem older, because the clock was set back.
-     *                  The cache can still have them, when saving what replaced them failed.
+     * The same, of the last entry that rules from the API have replaced. When saving those failed, the cache still has
+     * that entry. It isn't newer then, even if the clock was set back since.
      */
-    private array $replacedTimes = [];
+    private ?float $replacedEntryTime = null;
 
     /** When evaluations load the rules again, on the monotonic clock. */
     private float $due = -INF;
@@ -211,6 +214,7 @@ final class RuleStore
         $this->log('info', 'Fetching rules from API');
         $number = ++$this->asked;
         $askedAt = microtime(true);
+        $entryBefore = $this->entryTime;
 
         try {
             $response = $this->apiClient->getRules();
@@ -235,14 +239,15 @@ final class RuleStore
         }
 
         $this->answered = $number;
-        $replaced = [...$this->replacedTimes, $this->rules->askedAt ?? 0.0];
-        $this->replacedTimes = array_values(array_filter($replaced, static fn (float $time): bool => $time > $askedAt));
+        $this->replacedEntryTime = $entryBefore;
         $this->useRules($rules, $this->lifetime);
 
         // A process that asked later can have saved its rules already. Those are newer, so they stay.
         if ($this->cacheFailed === false && $this->useSavedRules() === true) {
             return null;
         }
+
+        $this->replacedEntryTime = $this->entryTime;
 
         // Only what this release can use is saved, with the marker beside the flags it belongs to.
         $entry = [
@@ -258,6 +263,7 @@ final class RuleStore
         $error = $this->save(self::RULES_KEY, $entry);
 
         if ($error === null) {
+            $this->entryTime = $askedAt;
             $this->log('info', 'Rules cached successfully', ['flag_count' => count($rules->flags), 'ttl' => $this->cacheTtl]);
         }
 
@@ -312,9 +318,11 @@ final class RuleStore
             return false;
         }
 
+        $this->entryTime = self::time($entry[self::ASKED_AT] ?? null);
+
         // A time that makes no sense counts as long ago. Two servers can differ by a little, but a time further ahead means
         // that a clock was set back, and the rules could seem new for years.
-        $askedAt = isset($entry[self::ASKED_AT]) === true ? self::time($entry[self::ASKED_AT]) ?? 0.0 : null;
+        $askedAt = isset($entry[self::ASKED_AT]) === true ? $this->entryTime ?? 0.0 : null;
 
         if ($askedAt !== null && $askedAt > microtime(true) + $this->wait) {
             $askedAt = 0.0;
@@ -324,8 +332,7 @@ final class RuleStore
             return false;
         }
 
-        // Rules that were replaced here are not newer, even if the clock was set back since.
-        if ($this->rules !== null && in_array($askedAt, $this->replacedTimes, true) === true) {
+        if ($this->rules !== null && $this->entryTime !== null && $this->entryTime === $this->replacedEntryTime) {
             return false;
         }
 
