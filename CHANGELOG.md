@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **A flag from `all()` now reports usage the first time its value is read.** Before, flags read through `all()` were never reported, so an app that loads every flag at start looked as if it used none. The report is the one `single()` sends, with the context and defaults the manager had when you called `all()`. It is sent once per returned flag, clones included, and only if usage reporting is on. Like every report it is queued, so a read never waits for the API. Calling `all()`, reading a flag's key, name, type or target, `json_encode()` and `serialize()` report nothing. Code that reads the value of every flag now marks every flag as used. ([ZEN-1075](https://linear.app/zenmanage/issue/ZEN-1075))
+
 ## [5.6.0] - 2026-12-28
 
 ### Changed

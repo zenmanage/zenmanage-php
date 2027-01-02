@@ -632,7 +632,7 @@ A cache that throws doesn't break an evaluation. The SDK logs a warning and goes
 
 ## Usage Reporting
 
-Each `single()` call tells Zenmanage the flag was used, so you can see which flags are still live. Reporting never slows down or fails the call: the SDK queues the report and sends it later.
+Each `single()` call tells Zenmanage the flag was used, so you can see which flags are still live. Calling `all()` doesn't count as using anything. Each flag it returns is reported the first time you read its value, with `isEnabled()`, `getValue()` or one of the `as` methods, so only the flags your app reads count as used. Reading the same flag again reports nothing more. The key, name, type, target and `json_encode()` never report. Reporting never slows down or fails the call: the SDK queues the report and sends it later.
 
 **Web requests and scripts need nothing.** Queued reports are sent when the script ends. Under PHP-FPM and LiteSpeed, the SDK finishes the response and closes the session first, so your visitor doesn't wait. The PHP worker stays busy until the reports are sent. Under other servers, such as `mod_php`, the connection can stay open until then.
 

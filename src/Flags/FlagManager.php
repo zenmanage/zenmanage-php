@@ -58,7 +58,26 @@ final class FlagManager implements FlagManagerInterface
             }
         }
 
-        return array_values($evaluatedByKey);
+        return array_map($this->reportingWhenRead(...), array_values($evaluatedByKey));
+    }
+
+    /**
+     * Make a flag from all() send the report single() would have sent, when its value is first read.
+     */
+    private function reportingWhenRead(Flag $flag): Flag
+    {
+        $key = $flag->getKey();
+        $context = $this->getUsageContext();
+        $default = $this->resolveEffectiveDefault($key, null);
+
+        return $flag->reportingWhenRead(function () use ($key, $context, $default): void {
+            try {
+                $this->reportUsage($key, $context, $default);
+            } catch (\Throwable $e) {
+                // A read must not fail because of its report
+                $this->logger->debug('Failed to report flag usage', ['key' => $key, 'error' => $e->getMessage()]);
+            }
+        });
     }
 
     public function single(string $key, mixed $default = null): Flag

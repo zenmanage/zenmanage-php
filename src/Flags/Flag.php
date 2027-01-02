@@ -10,9 +10,26 @@ use Zenmanage\Rules\Rule;
 
 /**
  * Represents a feature flag with its metadata, rules, and target value.
+ *
+ * A flag from all() reports its usage the first time isEnabled(), getValue() or one of the as methods is called on it.
+ * Nothing else on it reports.
  */
 final class Flag implements JsonSerializable
 {
+    /**
+     * The reports of flags from all() whose value wasn't read yet, by the token of the flag.
+     *
+     * They are kept out of the flag because a closure can't be serialized, and would make two equal flags differ.
+     *
+     * @var \WeakMap<object, \Closure(): void>|null
+     */
+    private static ?\WeakMap $unsentReports = null;
+
+    /**
+     * An empty object that a flag has in common with its clones, so that they share one report.
+     */
+    private ?object $reportToken = null;
+
     /**
      * @param Rule[] $rules
      */
@@ -26,6 +43,37 @@ final class Flag implements JsonSerializable
         private readonly ?Rollout $rollout = null,
         private readonly ?IdentifierHash $identifierHash = null,
     ) {
+        $this->reportToken = new \stdClass();
+    }
+
+    /**
+     * A copy of this flag that calls $report the first time its value is read.
+     *
+     * @internal
+     *
+     * @param \Closure(): void $report
+     */
+    public function reportingWhenRead(\Closure $report): self
+    {
+        $flag = clone $this;
+        $flag->reportToken = new \stdClass();
+
+        self::$unsentReports ??= new \WeakMap();
+        self::$unsentReports[$flag->reportToken] = $report;
+
+        return $flag;
+    }
+
+    private function markRead(): void
+    {
+        if ($this->reportToken === null || isset(self::$unsentReports[$this->reportToken]) === false) {
+            return;
+        }
+
+        $report = self::$unsentReports[$this->reportToken];
+        unset(self::$unsentReports[$this->reportToken]);
+
+        $report();
     }
 
     public function getVersion(): string
@@ -81,6 +129,8 @@ final class Flag implements JsonSerializable
      */
     public function isEnabled(): bool
     {
+        $this->markRead();
+
         if ($this->type !== 'boolean') {
             return false;
         }
@@ -99,6 +149,8 @@ final class Flag implements JsonSerializable
      */
     public function asBool(): bool
     {
+        $this->markRead();
+
         $value = $this->target->getValue()->getValue();
 
         if (is_array($value) === true && isset($value['boolean']) === true) {
@@ -113,6 +165,8 @@ final class Flag implements JsonSerializable
      */
     public function asString(): string
     {
+        $this->markRead();
+
         $value = $this->target->getValue()->getValue();
 
         if (is_array($value) === true && isset($value['string']) === true && is_scalar($value['string']) === true) {
@@ -135,6 +189,8 @@ final class Flag implements JsonSerializable
      */
     public function asNumber(): int|float
     {
+        $this->markRead();
+
         $value = $this->target->getValue()->getValue();
 
         if (is_array($value) === true && isset($value['number']) === true && is_numeric($value['number']) === true) {
@@ -161,6 +217,8 @@ final class Flag implements JsonSerializable
      */
     public function asJson(): array
     {
+        $this->markRead();
+
         $value = $this->target->getValue()->getValue();
 
         if (is_array($value) === true && is_array($value['json'] ?? null) === true) {
@@ -175,6 +233,8 @@ final class Flag implements JsonSerializable
      */
     public function getValue(): mixed
     {
+        $this->markRead();
+
         return $this->target->getValue()->getValue();
     }
 
