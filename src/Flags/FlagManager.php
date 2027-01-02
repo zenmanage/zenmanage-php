@@ -80,6 +80,7 @@ final class FlagManager implements FlagManagerInterface
                 try {
                     $this->logger->debug('Failed to report flag usage', ['key' => $key, 'error' => $e->getMessage()]);
                 } catch (\Throwable) {
+                    return;
                 }
             }
         });
