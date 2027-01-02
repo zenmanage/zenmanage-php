@@ -304,6 +304,62 @@ final class SavedRulesTest extends RuleLoadingTestCase
         $this->assertAsked(2);
     }
 
+    /**
+     * @return array<string, array{list<int>, bool, bool}>
+     */
+    public static function clocksThatWereSetBack(): array
+    {
+        return [
+            'a little, and the rules can be saved' => [[-20], false, false],
+            'a little' => [[-20], true, false],
+            'a little, before two refreshes' => [[-20, 0], true, false],
+            'hours' => [[-7200], true, false],
+            'hours, twice' => [[-7200, 10800, -7200], true, false],
+            'hours, before a restart' => [[-7200], true, true],
+            'hours, before a restart and two refreshes' => [[-7200, 0], true, true],
+        ];
+    }
+
+    /**
+     * When saving the newer rules failed, the cache still has the old ones, and they can say they are newer.
+     *
+     * @param list<int> $changes
+     */
+    #[DataProvider('clocksThatWereSetBack')]
+    public function testReplacedRulesDoNotComeBackWhenTheClockWasSetBack(array $changes, bool $isFull, bool $restarts): void
+    {
+        $cache = new FaultyCache();
+        $manager = $this->manager($cache);
+        self::assertColor('1', $manager);
+
+        if ($restarts === true) {
+            $manager = $this->manager($cache);
+        }
+
+        if ($isFull === true) {
+            $cache->failOn('set', 'delete');
+        }
+
+        foreach ($changes as $change) {
+            Clock::setWallClock($change);
+            Clock::advance(1);
+
+            try {
+                $manager->refreshRules();
+                $this->assertFalse($isFull);
+            } catch (\RuntimeException) {
+                $this->assertTrue($isFull, 'a refresh says that the rules were not saved');
+            }
+        }
+
+        $newest = (string) (count($changes) + 1);
+        self::assertColor($newest, self::withCopies($manager));
+        $this->api->fail();
+        // By now the old ones don't say that they are from the future.
+        Clock::advance(2 * self::HOUR);
+        self::assertColor($newest, self::withCopies($manager));
+    }
+
     /** The clocks of two servers that share a cache are never quite the same. */
     public function testAnEntryFromAClockThatIsALittleAheadCountsAsNew(): void
     {
