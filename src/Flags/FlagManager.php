@@ -68,6 +68,8 @@ final class FlagManager implements FlagManagerInterface
     {
         $key = $flag->getKey();
         $context = $this->getUsageContext();
+        // The app can add attributes to its context before the flag is read
+        $context = $context === null ? null : clone $context;
         $default = $this->resolveEffectiveDefault($key, null);
 
         return $flag->reportingWhenRead(function () use ($key, $context, $default): void {

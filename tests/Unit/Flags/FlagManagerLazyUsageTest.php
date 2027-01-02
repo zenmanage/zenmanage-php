@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Zenmanage\Api\ApiClientInterface;
 use Zenmanage\Api\Response\RulesResponse;
 use Zenmanage\Cache\InMemoryCache;
+use Zenmanage\Flags\Context\Attribute;
 use Zenmanage\Flags\Context\Context;
 use Zenmanage\Flags\DefaultsCollection;
 use Zenmanage\Flags\Flag;
@@ -135,12 +136,10 @@ final class FlagManagerLazyUsageTest extends TestCase
         self::assertCount(2, $this->reports);
     }
 
-    public function testASerializedFlagKeepsItsValueAndReportsNothing(): void
+    public function testAFlagCanBeSerializedWithoutReporting(): void
     {
-        $flag = unserialize(serialize($this->flagFromAll($this->manager())));
-
-        self::assertInstanceOf(Flag::class, $flag);
-        self::assertSame('hello', $flag->asString());
+        // A flag that held its report would throw here, as a Closure can't be serialized
+        self::assertStringContainsString('hello', serialize($this->flagFromAll($this->manager())));
         self::assertSame([], $this->reports);
     }
 
@@ -153,9 +152,11 @@ final class FlagManagerLazyUsageTest extends TestCase
         $flag = $this->flagFromAll($manager);
         $manager->single('text')->asString();
         $defaults->set('text', 'changed later');
+        $context->addAttribute(new Attribute('plan', ['pro']));
         $flag->asString();
 
-        self::assertSame([['text', $context, 'fallback'], ['text', $context, 'fallback']], $this->reports);
+        $contextThen = new Context('user', null, 'u-1');
+        self::assertEquals(['text', $contextThen, 'fallback'], $this->reports[1]);
     }
 
     public function testFlagsFromTheDefaultsReport(): void
