@@ -76,8 +76,11 @@ final class FlagManager implements FlagManagerInterface
             try {
                 $this->reportUsage($key, $context, $default);
             } catch (\Throwable $e) {
-                // A read must not fail because of its report
-                $this->logger->debug('Failed to report flag usage', ['key' => $key, 'error' => $e->getMessage()]);
+                // A read must not fail because of its report, or because of a logger that throws
+                try {
+                    $this->logger->debug('Failed to report flag usage', ['key' => $key, 'error' => $e->getMessage()]);
+                } catch (\Throwable) {
+                }
             }
         });
     }

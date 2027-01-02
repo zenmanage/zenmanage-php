@@ -136,6 +136,15 @@ final class FlagManagerLazyUsageTest extends TestCase
         self::assertCount(2, $this->reports);
     }
 
+    public function testEachFlagOfOneCallReportsOnItsOwn(): void
+    {
+        foreach ($this->manager()->all() as $flag) {
+            $flag->getValue();
+        }
+
+        self::assertSame(['text', 'switch'], array_column($this->reports, 0));
+    }
+
     public function testAFlagCanBeSerializedWithoutReporting(): void
     {
         // A flag that held its report would throw here, as a Closure can't be serialized
